@@ -2,11 +2,12 @@ import { useState, type ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogBody, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useLeaveCalendar } from '@/hooks/use-leaves';
 import { cn } from '@/lib/utils';
 import { DEFAULT_WEEK_OFF_RULE, isWeekOff } from '@/lib/week-off';
 import { useAttendanceConfig } from '@/hooks/use-attendance';
-import { todayIST, toISTDateKey } from '@/lib/format';
+import { formatDate, todayIST, toISTDateKey } from '@/lib/format';
 import { apiErrorMessage } from '@/lib/api-error';
 import { addDaysToKey, dayKeyOf, monthBoundsIST, partsOfKey } from '@/lib/business-day';
 
@@ -16,8 +17,22 @@ function currentMonthIST(): { year: number; month: number } {
   return { year, month };
 }
 
+/** One leave on one calendar day. */
+interface DayLeave {
+  name: string;
+  code?: string;
+  type: string;
+  color: string;
+  pending: boolean;
+  startDate: string;
+  endDate: string;
+  days?: number;
+}
+
 export default function LeaveCalendarPage(): ReactElement {
   const [cursor, setCursor] = useState(currentMonthIST);
+  // The day whose full list is open ("+N more", or a click on the day).
+  const [openDay, setOpenDay] = useState<string | null>(null);
   const shift = (delta: number): void =>
     setCursor(({ year, month }) => {
       const m = year * 12 + (month - 1) + delta;
@@ -37,7 +52,7 @@ export default function LeaveCalendarPage(): ReactElement {
 
   // Day key (IST `YYYY-MM-DD`) -> the leaves on it. Keys come from the IST day
   // of each stored date, so a leave never shows a day early or late.
-  const byDay: Record<string, { name: string; color: string; pending: boolean }[]> = {};
+  const byDay: Record<string, DayLeave[]> = {};
   (data?.data ?? []).forEach((r) => {
     const startKey = toISTDateKey(r.startDate);
     const endKey = toISTDateKey(r.endDate);
@@ -49,12 +64,19 @@ export default function LeaveCalendarPage(): ReactElement {
       byDay[key] ??= [];
       byDay[key].push({
         name: emp ? `${emp.firstName} ${emp.lastName}` : 'Employee',
+        code: emp?.employeeId,
+        type: lt?.name ?? 'Leave',
         color: lt?.color ?? '#3b82f6',
         pending: r.status === 'pending',
+        startDate: r.startDate,
+        endDate: r.endDate,
+        days: r.days,
       });
       key = addDaysToKey(key, 1);
     }
   });
+
+  const openList = openDay ? (byDay[openDay] ?? []) : [];
 
   const monthLabel = new Date(cursor.year, cursor.month - 1, 1).toLocaleString('en-IN', {
     month: 'long',
@@ -78,7 +100,10 @@ export default function LeaveCalendarPage(): ReactElement {
         className={cn(
           'flex aspect-square flex-col rounded-md border border-border p-1.5 text-xs',
           weekOff ? 'bg-muted/30' : 'bg-card',
+          list.length > 0 && 'cursor-pointer hover:border-primary/50',
         )}
+        // Any day with leave opens its full list, not only "+N more".
+        onClick={list.length > 0 ? () => setOpenDay(key) : undefined}
       >
         <div className="font-medium text-foreground">{d}</div>
         <div className="mt-1 space-y-0.5 overflow-hidden">
@@ -102,7 +127,14 @@ export default function LeaveCalendarPage(): ReactElement {
             </div>
           ))}
           {list.length > 3 && (
-            <div className="text-[10px] text-muted-foreground">+{list.length - 3} more</div>
+            <button
+              type="button"
+              onClick={() => setOpenDay(key)}
+              className="text-[10px] font-medium text-primary hover:underline"
+              aria-label={`Show all ${list.length} on leave on ${d} ${monthLabel}`}
+            >
+              +{list.length - 3} more
+            </button>
           )}
         </div>
       </div>,
@@ -163,6 +195,44 @@ export default function LeaveCalendarPage(): ReactElement {
           </p>
         )}
       </div>
+
+      <Dialog open={!!openDay} onClose={() => setOpenDay(null)} size="md">
+        <DialogHeader>
+          <DialogTitle>
+            On leave · {openDay ? formatDate(openDay) : ''} ({openList.length})
+          </DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <ul className="max-h-[60vh] divide-y divide-border overflow-y-auto">
+            {openList.map((l, i) => (
+              <li key={i} className="flex items-center gap-3 py-2.5 text-sm">
+                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: l.color }} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-foreground">
+                    {l.name}
+                    {l.code && <span className="ml-2 font-mono text-xs text-muted-foreground">{l.code}</span>}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {l.type} ·{' '}
+                    {toISTDateKey(l.startDate) === toISTDateKey(l.endDate)
+                      ? formatDate(l.startDate)
+                      : `${formatDate(l.startDate)} → ${formatDate(l.endDate)}`}
+                    {l.days != null && ` · ${l.days} day${l.days === 1 ? '' : 's'}`}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+                    l.pending ? 'bg-amber-500/15 text-amber-600' : 'bg-success/15 text-success',
+                  )}
+                >
+                  {l.pending ? 'Pending' : 'Approved'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </DialogBody>
+      </Dialog>
     </div>
   );
 }

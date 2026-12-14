@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -75,5 +75,27 @@ describe('LeaveCalendarPage', () => {
     expect(within(day(6)).getByText('Ravi Shah')).toBeInTheDocument();
     expect(within(day(4)).queryByText('Ravi Shah')).not.toBeInTheDocument();
     expect(within(day(7)).queryByText('Ravi Shah')).not.toBeInTheDocument();
+  });
+
+  it('"+N more" opens the full list of everyone on leave that day', async () => {
+    const names = ['Asha Rao', 'Ravi Shah', 'Neel Mehta', 'Kavya Iyer', 'Om Patel'];
+    calendar.mockResolvedValue({
+      success: true,
+      data: names.map((n, i) => ({
+        ...leave('2026-10-14T00:00:00.000Z', '2026-10-14T00:00:00.000Z', n),
+        _id: `l-${i}`,
+        status: i === 4 ? 'pending' : 'approved',
+      })),
+    });
+    renderPage();
+
+    expect(await within(day(14)).findByText('Asha Rao')).toBeInTheDocument();
+    expect(within(day(14)).queryByText('Om Patel')).not.toBeInTheDocument();
+
+    fireEvent.click(within(day(14)).getByRole('button', { name: /Show all 5 on leave/ }));
+
+    const dialog = await screen.findByRole('dialog');
+    for (const n of names) expect(within(dialog).getByText(n)).toBeInTheDocument();
+    expect(within(dialog).getByText('Pending')).toBeInTheDocument();
   });
 });
