@@ -3,8 +3,10 @@
 // live site, and every API call failed.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const dir = new URL('../dist/assets/', import.meta.url).pathname;
+// fileURLToPath, not `.pathname`: a checkout path with spaces is %20-encoded there.
+const dir = fileURLToPath(new URL('../dist/assets/', import.meta.url));
 const bad = /(?:localhost|127\.0\.0\.1):4000/;
 const hits = readdirSync(dir)
   .filter((f) => f.endsWith('.js'))

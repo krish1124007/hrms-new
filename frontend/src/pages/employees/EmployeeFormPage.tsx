@@ -21,7 +21,7 @@ import {
 import { useSalaryStructures } from '@/hooks/use-payroll';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useAssignableRoles } from '@/hooks/use-access';
-import { DEFAULT_EMPLOYEE_SLUG, FIELD_EMPLOYEE_SLUG, roleFieldScope } from '@/lib/roles.api';
+import { DEFAULT_EMPLOYEE_SLUG, FIELD_EMPLOYEE_SLUG, roleDisplayName, roleFieldScope } from '@/lib/roles.api';
 import { useActiveEmployees } from '@/hooks/use-employee-picker';
 import { cn } from '@/lib/utils';
 import { toISTDateKey } from '@/lib/format';
@@ -776,7 +776,7 @@ export default function EmployeeFormPage(): ReactElement {
                       {!roleId && <option value="">Default role</option>}
                       {roleOptions.map((r) => (
                         <option key={r._id} value={r._id}>
-                          {r.name}
+                          {roleDisplayName(r, roleList)}
                         </option>
                       ))}
                     </Select>

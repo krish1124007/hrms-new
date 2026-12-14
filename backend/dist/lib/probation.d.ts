@@ -23,5 +23,12 @@ export declare const DEFAULT_PROBATION_MONTHS = 6;
  * falls on, clamped to the last day of the target month when it is shorter.
  */
 export declare function addBusinessMonths(date: Date, months: number): Date;
-export declare function isOnProbation(employee: Pick<Partial<IEmployee>, 'probationEndDate' | 'confirmationDate' | 'joiningDate'>, today?: Date): boolean;
+export type ProbationFields = Pick<Partial<IEmployee>, 'probationEndDate' | 'confirmationDate' | 'joiningDate'>;
+/**
+ * The business day probation ends on (the first day the employee is
+ * confirmed), by the same precedence as {@link isOnProbation}; null when none
+ * of the three dates is known.
+ */
+export declare function probationEndOf(employee: ProbationFields): Date | null;
+export declare function isOnProbation(employee: ProbationFields, today?: Date): boolean;
 //# sourceMappingURL=probation.d.ts.map

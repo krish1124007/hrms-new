@@ -41,6 +41,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
+import { LeaveRequestsCard } from '@/components/dashboard/LeaveRequestsCard';
 import {
   useTodayAttendance,
   useCheckIn,
@@ -132,6 +134,7 @@ function rememberReadLater(userId: string | undefined, noticeId: string): void {
 
 export default function EmployeeDashboardPage(): ReactElement {
   const { user } = useAuth();
+  const permissions = usePermissions();
   // The business (IST) day, in the app's date style — not the browser's locale or timezone.
   const today = formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -291,6 +294,8 @@ export default function EmployeeDashboardPage(): ReactElement {
   );
 
   const latestPayslip = payslips.data?.data?.[0];
+  // An employee-role user who also approves leave (a custom role) sees what waits for them.
+  const canApproveLeave = permissions.has('leaves.approve');
 
   return (
     <div className="space-y-6">
@@ -393,6 +398,8 @@ export default function EmployeeDashboardPage(): ReactElement {
           icon={Activity}
         />
       </div>
+
+      {canApproveLeave && <LeaveRequestsCard pendingOnly limit={10} />}
 
       {/* Latest payslip + upcoming holidays */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

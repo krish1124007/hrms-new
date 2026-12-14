@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { KeyRound, MapPinned, ShieldCheck, UserCheck, UserX } from 'lucide-react';
+import { KeyRound, ListChecks, MapPinned, ShieldCheck, UserCheck, UserX } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,14 +12,23 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
-import { useAssignableRoles, useCreateLogin, useSetLoginRole, useSetLoginStatus } from '@/hooks/use-access';
+import {
+  useAssignableRoles,
+  useCreateLogin,
+  useLoginDetails,
+  usePermissionCatalogue,
+  useSetLoginRole,
+  useSetLoginStatus,
+} from '@/hooks/use-access';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useAuthStore } from '@/stores/auth.store';
-import { FIELD_EMPLOYEE_SLUG, roleFieldScope, type AssignableRole } from '@/lib/roles.api';
+import { FIELD_EMPLOYEE_SLUG, roleDisplayName, type AssignableRole } from '@/lib/roles.api';
+import { summariseByModule } from '@/lib/permission-labels';
+import { RoleOptions } from '@/components/access/RoleOptions';
+import { ExtraAccessDialog } from '@/components/access/ExtraAccessDialog';
 import type { CreateLoginsResult, Employee, EmployeeLogin } from '@/lib/systemcore.api';
 import { NewLoginsDialog } from './NewLoginsDialog';
 import { formatDate } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
 function Item({ label, children }: { label: string; children: ReactElement | string }): ReactElement {
   return (
@@ -46,6 +55,10 @@ const STATUS_BADGE: Record<string, { label: string; variant: 'success' | 'second
  * hold). Without it the card is read-only. Permissions are read on every
  * request, so a new role applies at once — an open app only needs a reload to
  * show the new menus.
+ *
+ * "Extra access" gives this one person permissions beyond their role
+ * (`customPermissions`); it needs `users.view` too, to read what the role
+ * already gives.
  */
 export function AppAccessCard({ employee }: { employee: Employee }): ReactElement | null {
   const { has } = usePermissions();
@@ -62,12 +75,21 @@ export function AppAccessCard({ employee }: { employee: Employee }): ReactElemen
   const createLogin = useCreateLogin();
   const [createConfirm, setCreateConfirm] = useState(false);
   const [created, setCreated] = useState<CreateLoginsResult | null>(null);
+  const [extraOpen, setExtraOpen] = useState(false);
+  // Extra access is read from the login itself (users.view), not the employee record.
+  const canSeeExtra = has('users.view') && !!login;
+  const details = useLoginDetails(login?._id, canSeeExtra);
+  const catalogue = usePermissionCatalogue(canSeeExtra);
 
   if (!has('users.update') && !has('employees.update')) return null;
 
   const fieldRole = roles.data?.find((r) => r.slug === FIELD_EMPLOYEE_SLUG && r.assignable);
   const needsFieldRole = !!login && employee.isFieldStaff && employee.fieldAccess === false;
   const role = login?.role ?? null;
+  const rolePermissions = details.data?.role?.permissions ?? [];
+  const extraPermissions = (details.data?.customPermissions ?? []).filter(
+    (p) => !rolePermissions.includes('*') && !rolePermissions.includes(p),
+  );
   const status = login ? (STATUS_BADGE[login.status] ?? { label: login.status, variant: 'secondary' as const }) : null;
   const employed = employee.status === 'active' || employee.status === 'onNotice';
 
@@ -91,6 +113,11 @@ export function AppAccessCard({ employee }: { employee: Employee }): ReactElemen
             <Button size="sm" disabled={isSelf} onClick={() => setChoosing(true)}>
               <ShieldCheck className="size-4" /> Change role
             </Button>
+            {canSeeExtra && (
+              <Button variant="outline" size="sm" disabled={isSelf} onClick={() => setExtraOpen(true)}>
+                <ListChecks className="size-4" /> Extra access
+              </Button>
+            )}
           </div>
         )}
         {canEdit && !login && employed && (
@@ -126,8 +153,16 @@ export function AppAccessCard({ employee }: { employee: Employee }): ReactElemen
               </Item>
               <Item label="Role">
                 <div>
-                  <p className="font-medium">{role?.name ?? 'No role'}</p>
+                  <p className="font-medium">{role ? roleDisplayName(role, roles.data) : 'No role'}</p>
                   {role?.description && <p className="text-xs text-muted-foreground">{role.description}</p>}
+                  {extraPermissions.length > 0 && (
+                    <p className="mt-1 text-xs">
+                      <span className="font-medium">Extra access: </span>
+                      {summariseByModule(extraPermissions, catalogue.data)
+                        .map((g) => `${g.label} (${g.actions.join(', ').toLowerCase()})`)
+                        .join('; ')}
+                    </p>
+                  )}
                 </div>
               </Item>
               <Item label="Field Visits">
@@ -216,6 +251,15 @@ export function AppAccessCard({ employee }: { employee: Employee }): ReactElemen
       )}
       <NewLoginsDialog result={created} onClose={() => setCreated(null)} />
 
+      {login && canEdit && canSeeExtra && extraOpen && (
+        <ExtraAccessDialog
+          open={extraOpen}
+          onClose={() => setExtraOpen(false)}
+          userId={login._id}
+          name={name}
+          readOnly={isSelf}
+        />
+      )}
       {login && canEdit && (
         <>
           <ChangeRoleDialog
@@ -312,48 +356,7 @@ function ChangeRoleDialog({
         </DialogHeader>
         <DialogBody className="max-h-[60vh] space-y-2 overflow-y-auto">
           {loading && <p className="text-sm text-muted-foreground">Loading roles…</p>}
-          <div role="radiogroup" aria-label="Role" className="space-y-2">
-            {/* Everyday roles first, admin-level ones last. */}
-            {[...roles].sort((a, b) => Number(a.privileged) - Number(b.privileged)).map((r) => {
-              const isCurrent = r._id === currentRoleId;
-              const disabled = !r.assignable && !isCurrent;
-              const field = roleFieldScope(r);
-              return (
-                <label
-                  key={r._id}
-                  className={cn(
-                    'flex items-start gap-3 rounded-md border p-3 transition-colors',
-                    selected === r._id ? 'border-primary bg-primary/5' : 'border-border',
-                    disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/40',
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="login-role"
-                    className="mt-1"
-                    value={r._id}
-                    checked={selected === r._id}
-                    disabled={disabled}
-                    onChange={() => setSelected(r._id)}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-medium">{r.name}</span>
-                      {isCurrent && <Badge variant="secondary">Current</Badge>}
-                      {r.privileged && <Badge variant="warning">Admin-level</Badge>}
-                      {field && <Badge variant="outline">{field}</Badge>}
-                    </span>
-                    {r.description && <span className="mt-0.5 block text-xs text-muted-foreground">{r.description}</span>}
-                    {disabled && (
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        Includes permissions you do not have, so you cannot give it.
-                      </span>
-                    )}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
+          <RoleOptions roles={roles} selected={selected} onSelect={setSelected} currentRoleId={currentRoleId} />
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={setRole.isPending}>
@@ -376,7 +379,8 @@ function ChangeRoleDialog({
         title={next?.privileged ? `Give ${employeeName} an admin-level role?` : `Remove ${employeeName}'s admin-level role?`}
         description={
           <>
-            {employeeName} goes from <strong>{current?.name ?? 'no role'}</strong> to <strong>{next?.name ?? ''}</strong>.{' '}
+            {employeeName} goes from <strong>{current ? roleDisplayName(current, roles) : 'no role'}</strong> to{' '}
+            <strong>{next ? roleDisplayName(next, roles) : ''}</strong>.{' '}
             {next?.privileged
               ? 'Admin-level roles can manage logins, roles or system settings.'
               : 'They lose what that role let them manage.'}{' '}

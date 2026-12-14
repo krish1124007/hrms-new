@@ -56,6 +56,38 @@ export interface UpcomingLeaveRow {
   startDate: string;
   endDate: string;
   leaveType?: string;
+  /** When the request was submitted. */
+  appliedAt?: string;
+}
+
+/** One row of the approver's leave-request card (`GET /dashboard/leave-requests`). */
+export interface DashboardLeaveRequest {
+  _id: string;
+  employee?: {
+    _id: string;
+    firstName: string;
+    lastName: string;
+    employeeId?: string;
+    avatar?: string;
+  };
+  leaveType?: { name: string; code?: string; color?: string };
+  startDate: string;
+  endDate: string;
+  days: number;
+  isHalfDay?: boolean;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  reason?: string;
+  /** When the employee submitted it. */
+  appliedAt: string;
+  /** When it was approved / rejected / cancelled; absent while pending. */
+  decidedAt?: string;
+}
+
+export interface DashboardLeaveRequests {
+  /** All pending requests in scope, not just the ones listed. */
+  pendingCount: number;
+  /** Pending first (newest first), then the latest decisions. */
+  items: DashboardLeaveRequest[];
 }
 
 export interface ActivityRow {
@@ -81,6 +113,13 @@ export const dashboardApi = {
     const { data } = await api.get<ApiOk<{ birthdays: BirthdayRow[]; leaves: UpcomingLeaveRow[] }>>(
       '/dashboard/upcoming',
     );
+    return data.data;
+  },
+  /** Approvers only: the latest leave requests they can act on. */
+  leaveRequests: async (limit = 10): Promise<DashboardLeaveRequests> => {
+    const { data } = await api.get<ApiOk<DashboardLeaveRequests>>('/dashboard/leave-requests', {
+      params: { limit },
+    });
     return data.data;
   },
   recentActivity: async (): Promise<ActivityRow[]> => {

@@ -12,6 +12,7 @@
     "seed:admin": "tsx src/scripts/seed-admin.ts",
     "backups:relocate": "tsx src/scripts/relocate-backups.ts",
     "salary:fix-stash": "tsx src/scripts/fix-salary-stash.ts",
+    "leave:probation-rule": "tsx src/scripts/apply-probation-leave-rule.ts",
     "migrate:create": "migrate-mongo create -f migrate-mongo-config.cjs",
     "migrate:up": "migrate-mongo up -f migrate-mongo-config.cjs",
     "migrate:down": "migrate-mongo down -f migrate-mongo-config.cjs",

@@ -33,14 +33,21 @@ export function addBusinessMonths(date: Date, months: number): Date {
   return target;
 }
 
-export function isOnProbation(
-  employee: Pick<Partial<IEmployee>, 'probationEndDate' | 'confirmationDate' | 'joiningDate'>,
-  today: Date = new Date(),
-): boolean {
-  const day = startOfBusinessDay(today).getTime();
-  const after = (d: Date): boolean => startOfBusinessDay(d).getTime() > day;
-  if (employee.probationEndDate) return after(employee.probationEndDate);
-  if (employee.confirmationDate) return after(employee.confirmationDate);
-  if (!employee.joiningDate) return false;
-  return addBusinessMonths(employee.joiningDate, DEFAULT_PROBATION_MONTHS).getTime() > day;
+export type ProbationFields = Pick<Partial<IEmployee>, 'probationEndDate' | 'confirmationDate' | 'joiningDate'>;
+
+/**
+ * The business day probation ends on (the first day the employee is
+ * confirmed), by the same precedence as {@link isOnProbation}; null when none
+ * of the three dates is known.
+ */
+export function probationEndOf(employee: ProbationFields): Date | null {
+  if (employee.probationEndDate) return startOfBusinessDay(employee.probationEndDate);
+  if (employee.confirmationDate) return startOfBusinessDay(employee.confirmationDate);
+  if (!employee.joiningDate) return null;
+  return addBusinessMonths(employee.joiningDate, DEFAULT_PROBATION_MONTHS);
+}
+
+export function isOnProbation(employee: ProbationFields, today: Date = new Date()): boolean {
+  const end = probationEndOf(employee);
+  return end !== null && end.getTime() > startOfBusinessDay(today).getTime();
 }

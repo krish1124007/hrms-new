@@ -131,22 +131,13 @@ export async function updateUser(req: Request, res: Response): Promise<void> {
       target.customPermissions ?? [],
     );
   }
-  // `target.role` is populated (null if its role document is gone).
-  const currentRole = target.role as unknown as { _id?: unknown; slug?: string } | null;
-  let roleChange: { from: string | null; to: string } | null = null;
+  let roleChange: RoleChange | null = null;
   if (body.roleId !== undefined) {
     const role = await Role.findById(body.roleId).exec();
     if (!role) throw new NotFoundError('Role not found');
-    if (String(role._id) !== String(currentRole?._id)) {
-      // Nobody changes their own role — not even an admin, who could
-      // otherwise lock the company out by demoting the last admin account.
-      if (String(target._id) === String(req.user?._id)) {
-        throw new AppError('You cannot change your own role. Ask another administrator.', 403, 'SELF_ROLE_CHANGE');
-      }
-      assertCanAssignRole(req.user, role);
-      roleChange = { from: currentRole?.slug ?? null, to: role.slug };
-    }
+    roleChange = checkRoleChange(req.user, target, role);
   }
+  const previousCustom = target.customPermissions ?? [];
 
   const update: Record<string, unknown> = {};
   if (body.firstName !== undefined) update.firstName = body.firstName;
@@ -162,17 +153,150 @@ export async function updateUser(req: Request, res: Response): Promise<void> {
     .exec();
   if (!user) throw new NotFoundError('User not found');
 
+  // Who gained or lost which extra (per-person) permission, so the audit log
+  // answers "who gave Ravi expense approval?" without diffing lists by eye.
+  const added = body.customPermissions?.filter((p) => !previousCustom.includes(p)) ?? [];
+  const removed = body.customPermissions ? previousCustom.filter((p) => !body.customPermissions!.includes(p)) : [];
+  const permissionsChanged = added.length > 0 || removed.length > 0;
+
+  const before: Record<string, unknown> = {};
+  if (roleChange) before.role = roleChange.fromId;
+  if (permissionsChanged) before.customPermissions = previousCustom;
   void audit({
     action: 'update',
     entity: 'User',
     entityId: String(user._id),
-    ...(roleChange ? { before: { role: currentRole?._id ? String(currentRole._id) : null } } : {}),
+    ...(Object.keys(before).length > 0 ? { before } : {}),
     after: update,
     // Permissions are read from the database on every request, so the new
     // role applies to the user's very next call — no new sign-in needed.
-    ...(roleChange ? { metadata: { event: 'role.change', fromRole: roleChange.from, toRole: roleChange.to } } : {}),
+    ...(roleChange || permissionsChanged
+      ? {
+          metadata: {
+            event: roleChange ? 'role.change' : 'permissions.change',
+            ...(roleChange ? { fromRole: roleChange.from, toRole: roleChange.to } : {}),
+            ...(permissionsChanged ? { addedPermissions: added, removedPermissions: removed } : {}),
+          },
+        }
+      : {}),
   });
   res.json({ success: true, data: user });
+}
+
+/** A role change about to be made: the slugs for the audit log and the role it replaces. */
+interface RoleChange {
+  from: string | null;
+  fromId: string | null;
+  to: string;
+}
+
+/**
+ * The checks every role change goes through — `PATCH /users/:id` and the bulk
+ * change alike. `target.role` must be populated (null if its role document is
+ * gone); the caller must already have passed {@link assertCanManageUser} for
+ * `target`. Null when `role` is already theirs: re-sending it is no change,
+ * even for your own login.
+ */
+function checkRoleChange(
+  caller: Request['user'],
+  target: { _id: unknown; role?: unknown },
+  role: { _id: unknown; slug: string; permissions: readonly string[] },
+): RoleChange | null {
+  const currentRole = target.role as { _id?: unknown; slug?: string } | null | undefined;
+  if (String(role._id) === String(currentRole?._id)) return null;
+  // Nobody changes their own role — not even an admin, who could
+  // otherwise lock the company out by demoting the last admin account.
+  if (String(target._id) === String(caller?._id)) {
+    throw new AppError('You cannot change your own role. Ask another administrator.', 403, 'SELF_ROLE_CHANGE');
+  }
+  assertCanAssignRole(caller, role);
+  return {
+    from: currentRole?.slug ?? null,
+    fromId: currentRole?._id ? String(currentRole._id) : null,
+    to: role.slug,
+  };
+}
+
+const objectId = z.string().regex(/^[0-9a-f]{24}$/i, 'must be an id');
+
+export const bulkRoleSchema = z.object({
+  userIds: z
+    .array(objectId)
+    .min(1)
+    .max(500)
+    .transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))]),
+  roleId: objectId,
+});
+
+/** One login's outcome in a bulk role change. */
+export type BulkRoleResult =
+  | { userId: string; ok: true; changed: boolean }
+  | { userId: string; ok: false; code: string; message: string };
+
+/**
+ * `POST /users/bulk-role` `{ userIds, roleId }` — give many logins one role
+ * (the People & access page). Every login goes through exactly the checks of
+ * `PATCH /users/:id`: never your own role, never a user holding permissions
+ * you lack, never a role carrying permissions you lack; each change is
+ * audit-logged on its own. A refused or missing login does not stop the
+ * others — the answer is always 200 with one result per id, in the order
+ * sent. Only a missing role (404) or one the caller cannot hand out at all
+ * (403, the same for every row) refuses the whole request.
+ */
+export async function bulkSetRole(req: Request, res: Response): Promise<void> {
+  const body = req.body as z.infer<typeof bulkRoleSchema>;
+  const role = await Role.findById(body.roleId).exec();
+  if (!role) throw new NotFoundError('Role not found');
+  assertCanAssignRole(req.user, role);
+
+  const targets = await User.find({ _id: { $in: body.userIds } }).populate('role').exec();
+  const byId = new Map(targets.map((u) => [String(u._id), u]));
+
+  // Every row is checked first; the logins that pass change in one write.
+  const results: BulkRoleResult[] = [];
+  const changes: Array<{ userId: string; change: RoleChange }> = [];
+  for (const userId of body.userIds) {
+    const target = byId.get(userId);
+    if (!target) {
+      results.push({ userId, ok: false, code: 'NOT_FOUND', message: 'User not found' });
+      continue;
+    }
+    try {
+      assertCanManageUser(req.user, target);
+      const change = checkRoleChange(req.user, target, role);
+      if (change) changes.push({ userId, change });
+      results.push({ userId, ok: true, changed: !!change });
+    } catch (err) {
+      // Guard refusals are per row; anything else is a real failure.
+      if (!(err instanceof AppError) || err.statusCode >= 500) throw err;
+      results.push({ userId, ok: false, code: err.code, message: err.message });
+    }
+  }
+
+  if (changes.length > 0) {
+    await User.updateMany({ _id: { $in: changes.map((c) => c.userId) } }, { $set: { role: role._id } }).exec();
+    for (const { userId, change } of changes) {
+      void audit({
+        action: 'update',
+        entity: 'User',
+        entityId: userId,
+        before: { role: change.fromId },
+        after: { role: String(role._id) },
+        metadata: { event: 'role.change', fromRole: change.from, toRole: change.to, bulk: true },
+      });
+    }
+  }
+
+  res.json({
+    success: true,
+    data: {
+      role: { _id: String(role._id), name: role.name, slug: role.slug },
+      changed: results.filter((r) => r.ok && r.changed).length,
+      unchanged: results.filter((r) => r.ok && !r.changed).length,
+      failed: results.filter((r) => !r.ok).length,
+      results,
+    },
+  });
 }
 
 /**

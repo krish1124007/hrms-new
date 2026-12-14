@@ -37,6 +37,7 @@ import {
   Shield,
   ShieldAlert,
   ShoppingBag,
+  UserCog,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -99,6 +100,8 @@ export const NAV_ACCESS = {
   idCards: ['employees.view'],
   policies: ['policies.view'],
   roles: ['roles.view'],
+  /** People & access: every login's role and extra access (changing them needs users.update). */
+  access: ['users.view'],
   audit: ['audit.view'],
   backups: ['backups.view'],
   /** Field Visits: own records and direct reports' (`field.view`), everyone's (`field.manage`). */
@@ -106,7 +109,7 @@ export const NAV_ACCESS = {
   /** Field Visits administration: the settings, site import and deletes. */
   fieldManage: ['field.manage'],
   /** The Settings home page and the sidebar group around it. */
-  settings: ['roles.view', 'audit.view', 'backups.view', 'settings.manage'],
+  settings: ['roles.view', 'users.view', 'audit.view', 'backups.view', 'settings.manage'],
 } satisfies Record<string, string[]>;
 
 const P = NAV_ACCESS;
@@ -258,6 +261,7 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Shield,
         permissions: P.settings,
         children: [
+          { label: 'People & access', to: '/settings/access', icon: UserCog, permissions: P.access },
           { label: 'Roles & Permissions', to: '/settings/roles', icon: Shield, permissions: P.roles },
           { label: 'Audit Logs', to: '/settings/audit', icon: ScrollText, permissions: P.audit },
           { label: 'Privacy', to: '/settings/privacy', icon: Lock },

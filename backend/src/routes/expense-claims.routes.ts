@@ -46,10 +46,20 @@ router.delete(
 // ---------- Reports ----------
 // Approvers only, scoped like the claim lists: a manager's reports cover their
 // direct reports and themselves, `expenses.approve_all` everybody.
-router.get('/reports', requirePermission('expenses.approve'), asyncHandler(ctrl.expenseReports));
+router.get(
+  '/reports',
+  requirePermission('expenses.approve'),
+  validate(ctrl.reportQuerySchema, 'query'),
+  asyncHandler(ctrl.expenseReports),
+);
 
 // ---------- Claims ----------
-router.get('/requests/my', requirePermission('expenses.view'), asyncHandler(ctrl.myClaims));
+router.get(
+  '/requests/my',
+  requirePermission('expenses.view'),
+  validate(ctrl.myClaimQuerySchema, 'query'),
+  asyncHandler(ctrl.myClaims),
+);
 router.get('/requests/team', requirePermission('expenses.view'), asyncHandler(ctrl.teamClaims));
 router.get(
   '/requests',

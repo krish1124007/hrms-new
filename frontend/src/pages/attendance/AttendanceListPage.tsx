@@ -1,6 +1,9 @@
 import { useMemo, useState, type ReactElement } from 'react';
+import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import {
   Download,
+  FileSpreadsheet,
   RotateCcw,
   Users,
   CheckCircle2,
@@ -13,7 +16,6 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { StatCard } from '@/components/ui/stat-card';
-import { MapPin } from 'lucide-react';
 import { DataTable, Pagination, type DataTableColumn } from '@/components/ui/data-table';
 import {
   Dialog,
@@ -27,13 +29,14 @@ import { useDepartments } from '@/hooks/use-systemcore';
 import { useActiveEmployees } from '@/hooks/use-employee-picker';
 import { EmployeeFilterOptions } from '@/components/common/EmployeeFilterOptions';
 import { formatDate, formatTime, todayIST, toISTDateKey } from '@/lib/format';
+import { attendanceApi } from '@/lib/attendance.api';
+import { apiErrorMessage } from '@/lib/api-error';
+import { areaText, locationText } from '@/lib/attendance-report';
+import { downloadCsv, downloadXlsx, type SheetCell } from '@/lib/sheet-export';
+import { AreaLine, LocationLine } from '@/components/attendance/PunchPlace';
+import { AttendanceReportTabs } from './AttendanceReportTabs';
 import { addDaysToKey, dayKeyOf, partsOfKey, startOfWeekKey } from '@/lib/business-day';
-import type {
-  Attendance,
-  AttendanceArea,
-  AttendanceStatus,
-  LocationPoint,
-} from '@/lib/attendance.api';
+import type { Attendance, AttendanceStatus } from '@/lib/attendance.api';
 
 const STATUS_VARIANT: Record<
   AttendanceStatus,
@@ -49,38 +52,6 @@ const STATUS_VARIANT: Record<
 };
 
 
-/** Human-readable label for a captured check-in/out location. */
-function locationText(loc?: LocationPoint): string {
-  if (!loc || (loc.lat == null && loc.lng == null && !loc.address)) return 'No location';
-  if (loc.address) return loc.address;
-  return `${loc.lat!.toFixed(5)}, ${loc.lng!.toFixed(5)}`;
-}
-
-/** Google-Maps link for a point, or null when there are no coordinates. */
-function mapsHref(loc?: LocationPoint): string | null {
-  if (!loc || loc.lat == null || loc.lng == null) return null;
-  return `https://maps.google.com/?q=${loc.lat},${loc.lng}`;
-}
-
-/**
- * "Head Office · 40 m" — the office area a punch fell inside, else the
- * employee's own field site, else the nearest office area (resolved
- * server-side). Raw coordinates alone don't tell an admin where somebody was.
- */
-function AreaLine({ area }: { area?: AttendanceArea | null }): ReactElement | null {
-  if (!area) return null;
-  const near = area.distance < 1000 ? `${area.distance} m` : `${(area.distance / 1000).toFixed(1)} km`;
-  return (
-    <div className="flex items-center gap-1 text-[11px] leading-tight">
-      <span className={area.inside ? 'text-success' : 'text-amber-600'}>
-        {area.inside ? '● ' : '○ '}
-        {area.name}
-      </span>
-      <span className="text-muted-foreground">{area.inside ? `· within ${near}` : `· ${near} away`}</span>
-    </div>
-  );
-}
-
 /**
  * "+5 min" late or "−5 min" early, both measured from the late mark (shift
  * start + grace) — one scale for the whole column.
@@ -93,31 +64,6 @@ function ArrivalCell({ r }: { r: Attendance }): ReactElement | string {
     <span className="text-success" title={`${r.earlyBy} min before the late mark (shift start + grace)`}>
       −{r.earlyBy} min
     </span>
-  );
-}
-
-/** One line: "In · <place>" as a maps link when coordinates exist. */
-function LocationLine({ prefix, loc }: { prefix: string; loc?: LocationPoint }): ReactElement {
-  const text = locationText(loc);
-  const href = mapsHref(loc);
-  return (
-    <div className="flex items-center gap-1 text-xs leading-tight">
-      <span className="text-muted-foreground">{prefix}</span>
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-0.5 text-primary hover:underline"
-          title={text}
-        >
-          <MapPin className="size-3" />
-          <span className="max-w-[140px] truncate">{text}</span>
-        </a>
-      ) : (
-        <span className="text-muted-foreground">{text}</span>
-      )}
-    </div>
   );
 }
 
@@ -139,14 +85,22 @@ function quickRanges(today: string): Array<{ label: string; from: string; to: st
   ];
 }
 
-function exportCSV(rows: Attendance[]): void {
+/** Every row matching the filters is fetched this many at a time (the API's maximum). */
+const EXPORT_PAGE_SIZE = 200;
+/** 100 pages = 20,000 rows — a safety stop for an export, far above a year of records. */
+const EXPORT_MAX_PAGES = 100;
+
+/** The export's rows: one per record, the same columns as the table. */
+function exportRows(rows: Attendance[]): SheetCell[][] {
   const headers = [
     'Employee ID',
     'Employee',
     'Date',
     'Check-in',
     'Check-out',
+    'Check-in place',
     'Check-in location',
+    'Check-out place',
     'Check-out location',
     'Hours',
     'Status',
@@ -155,34 +109,36 @@ function exportCSV(rows: Attendance[]): void {
   ];
   const lines = rows.map((r) => {
     const emp = typeof r.employeeId === 'object' ? r.employeeId : null;
-    const empName = emp ? `${emp.firstName} ${emp.lastName}` : '';
-    const empCode = emp?.employeeId ?? '';
-    const ci = r.checkIn?.time ? formatTime(r.checkIn.time) : '';
-    const co = r.checkOut?.time ? formatTime(r.checkOut.time) : '';
     return [
-      empCode,
-      empName,
+      emp?.employeeId ?? '',
+      emp ? `${emp.firstName} ${emp.lastName}` : '',
       formatDate(r.date),
-      ci,
-      co,
+      r.checkIn?.time ? formatTime(r.checkIn.time) : '',
+      r.checkOut?.time ? formatTime(r.checkOut.time) : '',
+      areaText(r.checkInArea),
       locationText(r.checkIn?.location),
+      r.checkOut?.time ? areaText(r.checkOutArea) : '',
       r.checkOut?.time ? locationText(r.checkOut?.location) : '',
-      r.totalWorkingHours,
+      Number(r.totalWorkingHours.toFixed(2)),
       r.status,
       r.lateBy,
       r.earlyBy ?? 0,
-    ]
-      .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-      .join(',');
+    ];
   });
-  const csv = [headers.join(','), ...lines].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `attendance-${todayIST()}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  return [headers, ...lines];
+}
+
+/**
+ * The employee report of a row's employee, over the filtered period when one
+ * is set (an open end runs to today / from the 1st of that month); without a
+ * date filter the report opens on the current month.
+ */
+function reportHref(employeeId: string, from: string, to: string): string {
+  const base = `/attendance/employee/${employeeId}`;
+  if (!from && !to) return base;
+  const end = to || todayIST();
+  const start = from || `${end.slice(0, 8)}01`;
+  return `${base}?${new URLSearchParams({ from: start, to: end }).toString()}`;
 }
 
 export default function AttendanceListPage(): ReactElement {
@@ -214,9 +170,7 @@ export default function AttendanceListPage(): ReactElement {
     });
   }, [allEmployees, employeeSearch]);
 
-  const { data, isLoading, error, refetch } = useAttendanceList({
-    page,
-    limit,
+  const filters = {
     employeeId: employeeId || undefined,
     departmentId: departmentId || undefined,
     search: employeeSearch || undefined,
@@ -227,7 +181,42 @@ export default function AttendanceListPage(): ReactElement {
     // `absent` too). Picking Absent under Status still lists them.
     hideLeave: true,
     hideAbsent: true,
-  });
+  };
+  const { data, isLoading, error, refetch } = useAttendanceList({ page, limit, ...filters });
+
+  // ── Export — every row matching the filters, not just this page ──
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
+  const handleExport = async (format: 'csv' | 'xlsx'): Promise<void> => {
+    if (exporting) return;
+    setExporting(format);
+    try {
+      const all: Attendance[] = [];
+      for (let p = 1; p <= EXPORT_MAX_PAGES; p++) {
+        const res = await attendanceApi.list({ ...filters, page: p, limit: EXPORT_PAGE_SIZE });
+        const batch = res?.data ?? [];
+        all.push(...batch);
+        const pages = res?.pagination?.pages;
+        if (batch.length < EXPORT_PAGE_SIZE || (pages !== undefined && p >= pages)) break;
+      }
+      if (all.length === 0) {
+        toast.info('No attendance records to export');
+        return;
+      }
+      const rowsOut = exportRows(all);
+      const stamp = from || to ? `${from || 'start'}_to_${to || todayIST()}` : todayIST();
+      if (format === 'csv') downloadCsv(`attendance-${stamp}.csv`, rowsOut);
+      else {
+        await downloadXlsx(`attendance-${stamp}.xlsx`, [
+          { name: 'Attendance', rows: rowsOut, widths: [12, 24, 13, 10, 10, 28, 36, 28, 36, 8, 10, 10, 10] },
+        ]);
+      }
+      toast.success(`Exported ${all.length} record${all.length === 1 ? '' : 's'}`);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Failed to export'));
+    } finally {
+      setExporting(null);
+    }
+  };
 
   // ── Time correction — admin can set clock-in and/or clock-out ──
   const correct = useCorrectAttendanceRecord();
@@ -313,12 +302,16 @@ export default function AttendanceListPage(): ReactElement {
       cell: (r) => {
         const emp = typeof r.employeeId === 'object' ? r.employeeId : null;
         return emp ? (
-          <div className="text-sm leading-tight">
-            <p className="font-medium">{`${emp.firstName} ${emp.lastName}`}</p>
+          <Link
+            to={reportHref(emp._id, from, to)}
+            className="group block text-sm leading-tight"
+            title="Open this employee's attendance report"
+          >
+            <p className="font-medium text-primary group-hover:underline">{`${emp.firstName} ${emp.lastName}`}</p>
             {emp.employeeId && (
               <p className="font-mono text-xs text-muted-foreground">{emp.employeeId}</p>
             )}
-          </div>
+          </Link>
         ) : (
           '—'
         );
@@ -399,19 +392,39 @@ export default function AttendanceListPage(): ReactElement {
     <div className="space-y-6">
       <PageHeader
         title="Attendance Records"
-        description="Filter by employee, department, status, or date range — then export the result."
+        description="Filter by employee, department, status, or date range — then export the result. Click a name for that employee's full report."
         breadcrumbs={[
           { label: 'Home', to: '/dashboard' },
           { label: 'Attendance', to: '/attendance' },
           { label: 'Records' },
         ]}
         actions={
-          <Button variant="outline" onClick={() => exportCSV(rows)} disabled={rows.length === 0}>
-            <Download className="mr-2 size-4" />
-            Export CSV
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={() => void handleExport('csv')}
+              loading={exporting === 'csv'}
+              disabled={rows.length === 0 || exporting !== null}
+              title="Every record matching the filters, not just this page"
+            >
+              <Download className="mr-2 size-4" />
+              Export CSV
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void handleExport('xlsx')}
+              loading={exporting === 'xlsx'}
+              disabled={rows.length === 0 || exporting !== null}
+              title="Every record matching the filters, not just this page"
+            >
+              <FileSpreadsheet className="mr-2 size-4" />
+              Export Excel
+            </Button>
+          </>
         }
       />
+
+      <AttendanceReportTabs active="records" />
 
       {/* Stats — counts on the visible page */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">

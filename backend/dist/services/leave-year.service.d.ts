@@ -7,11 +7,13 @@
  * on 1 January — and anyone who joined mid-year was lazily given a full
  * year's `daysAllowed` the first time they applied.
  *
- *   • Pro-rata. Joined before the year → the full allowance. Joined during
- *     it → `daysAllowed × (12 − joiningMonthIndex) / 12`, the joining month
- *     counting in full (January is 12/12, December 1/12), rounded half-up to
- *     the nearest 0.5 day. The month is read in the business timezone, so an
- *     employee who started at 01:30 IST on 1 July joined in July.
+ *   • Pro-rata from the end of probation (company rule: the first six
+ *     months are unpaid; `paidLeaveFrom`). Probation ended before the year →
+ *     the full allowance. Ends during it → `daysAllowed × (12 − monthIndex) / 12`,
+ *     that month counting in full (January is 12/12, December 1/12), rounded
+ *     half-up to the nearest 0.5 day: joined 10 Jun, probation to 10 Dec →
+ *     24 days × 1/12 = 2 that year, the full 24 the next. The month is read
+ *     in the business timezone.
  *   • Allocation never overwrites. A balance row is only created where none
  *     exists, so HR's hand-set figures, `used` and `adjusted` survive any
  *     re-run. Unpaid and inactive types get no allocation; neither does a
@@ -40,10 +42,16 @@ import { AppError } from '../lib/errors.js';
 import { proRataAllocation } from '../lib/leave-allocation.js';
 import { type ILeaveType } from '../models/leave-type.model.js';
 export { proRataAllocation };
-/** What allocation needs of an employee: who they are and when they joined. */
+/**
+ * What allocation needs of an employee: who they are, when they joined and
+ * when their probation ends (paid leave is pro-rated from then — see
+ * `paidLeaveFrom`).
+ */
 export interface AllocatableEmployee {
     _id: Types.ObjectId | string;
     joiningDate: Date;
+    probationEndDate?: Date;
+    confirmationDate?: Date;
 }
 export interface OpenLeaveYearCounts {
     /** Balance rows created. */

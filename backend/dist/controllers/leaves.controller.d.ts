@@ -11,6 +11,7 @@ export { isUnpaidLeaveType };
 export declare function validateLeaveTypeRules(leaveType: Pick<ILeaveType, 'name' | 'isActive' | 'applicableGender' | 'probationAllowed' | 'halfDayAllowed' | 'attachmentRequired' | 'paidLeave' | 'code'>, employee: Pick<IEmployee, 'gender' | 'probationEndDate' | 'confirmationDate' | 'joiningDate'>, body: {
     isHalfDay?: boolean;
     attachments?: unknown[];
+    startDate?: Date;
 }, today?: Date): void;
 export declare const createLeaveTypeSchema: z.ZodObject<{
     name: z.ZodString;
@@ -285,18 +286,18 @@ export declare const leaveRequestQuerySchema: z.ZodObject<{
     status?: "pending" | "approved" | "rejected" | "cancelled" | undefined;
     sort?: string | undefined;
     employeeId?: string | undefined;
-    leaveTypeId?: string | undefined;
     from?: Date | undefined;
     to?: Date | undefined;
+    leaveTypeId?: string | undefined;
 }, {
     status?: "pending" | "approved" | "rejected" | "cancelled" | undefined;
     sort?: string | undefined;
     page?: number | undefined;
     limit?: number | undefined;
     employeeId?: string | undefined;
-    leaveTypeId?: string | undefined;
     from?: Date | undefined;
     to?: Date | undefined;
+    leaveTypeId?: string | undefined;
 }>;
 export declare const rejectLeaveSchema: z.ZodObject<{
     reason: z.ZodString;

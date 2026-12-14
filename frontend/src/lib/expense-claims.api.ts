@@ -73,7 +73,16 @@ export interface ExpenseTravel {
 
 export interface ExpenseClaim {
   _id: string;
-  employeeId: string | { _id: string; firstName: string; lastName: string; employeeId?: string };
+  employeeId:
+    | string
+    | {
+        _id: string;
+        firstName: string;
+        lastName: string;
+        employeeId?: string;
+        /** Populated by the claim list (`GET /expense-claims/requests`). */
+        department?: string | { _id: string; name: string } | null;
+      };
   category: string | { _id: string; name: string; code: string };
   amount: number;
   acceptedAmount?: number;
@@ -110,16 +119,72 @@ export interface ExpenseClaimInput {
   visitId?: string;
 }
 
+/** Filters shared by the claim list and the reports. Dates are IST days, `YYYY-MM-DD`, both inclusive. */
+export interface ExpenseClaimFilters {
+  employeeId?: string;
+  department?: string;
+  category?: string;
+  status?: ExpenseClaimStatus;
+  from?: string;
+  to?: string;
+}
+
+/** Totals of the whole filtered set (`GET /expense-claims/requests`), not just the page. */
+export interface ExpenseClaimSummary {
+  count: number;
+  totalAmount: number;
+  /** Approved + reimbursed, at the accepted amount. */
+  approvedAmount: number;
+  reimbursedAmount: number;
+  pendingAmount: number;
+  rejectedAmount: number;
+}
+
+export type ExpenseClaimListResponse = ListResponse<ExpenseClaim> & { summary?: ExpenseClaimSummary };
+
+/**
+ * Money columns of a report row: how many claims, the amount claimed, the
+ * amount approved (approved + reimbursed, at the accepted amount), of which
+ * reimbursed, and the amounts pending and rejected.
+ */
+export interface ExpenseMoney {
+  n: number;
+  claimed: number;
+  approved: number;
+  reimbursed: number;
+  pending: number;
+  rejected: number;
+}
+
+export interface ExpenseReportEmployeeRow extends ExpenseMoney {
+  employeeId: string;
+  firstName?: string;
+  lastName?: string;
+  employeeCode?: string;
+  employeeStatus?: string;
+  departmentId?: string;
+  department?: string;
+}
+
 export interface ExpenseReports {
-  year: number;
-  byStatus: { _id: string; n: number; amount: number }[];
-  byCategory: { categoryId: string; name?: string; amount: number }[];
-  byMonth: { month: number; amount: number }[];
+  /** The year asked for (or defaulted to); `null` when a from/to range was given. */
+  year: number | null;
+  from: string | null;
+  to: string | null;
+  totals: ExpenseMoney;
+  byStatus: { _id: ExpenseClaimStatus; n: number; amount: number }[];
+  /** `amount` is the approved amount. */
+  byCategory: (ExpenseMoney & { categoryId: string; name?: string; amount: number })[];
+  /** IST calendar months; `amount` is the approved amount. */
+  byMonth: (ExpenseMoney & { year: number; month: number; amount: number })[];
+  byEmployee: ExpenseReportEmployeeRow[];
   totalApproved: number;
 }
 
+export type ExpenseReportParams = ExpenseClaimFilters & { year?: number };
+
 export const expenseClaimsApi = {
-  list: async (params?: Record<string, unknown>): Promise<ListResponse<ExpenseClaim>> =>
+  list: async (params?: Record<string, unknown>): Promise<ExpenseClaimListResponse> =>
     (await api.get('/expense-claims/requests', { params })).data,
   my: async (params?: Record<string, unknown>): Promise<ListResponse<ExpenseClaim>> =>
     (await api.get('/expense-claims/requests/my', { params })).data,
@@ -145,6 +210,6 @@ export const expenseClaimsApi = {
     reimbursementRef?: string,
   ): Promise<ItemResponse<ExpenseClaim>> =>
     (await api.patch(`/expense-claims/requests/${id}/reimburse`, { reimbursementRef })).data,
-  reports: async (year?: number): Promise<{ success: boolean; data: ExpenseReports }> =>
-    (await api.get('/expense-claims/reports', { params: { year } })).data,
+  reports: async (params?: ExpenseReportParams): Promise<{ success: boolean; data: ExpenseReports }> =>
+    (await api.get('/expense-claims/reports', { params })).data,
 };

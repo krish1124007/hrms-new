@@ -30,8 +30,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import { OnboardingChecklist } from '@/components/common/OnboardingChecklist';
+import { LeaveRequestsCard } from '@/components/dashboard/LeaveRequestsCard';
 import { dashboardApi } from '@/lib/dashboard.api';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 /** `21 Oct` — a day of the year on the business (IST) calendar. */
 const dayMonth = (d: string): string => formatDate(d, { year: undefined, month: 'short', day: 'numeric' });
@@ -134,6 +135,9 @@ export default function DashboardPage(): ReactElement {
         />
       </div>
 
+      {/* Leave requests with when each was submitted — approvers (HR, managers) only. */}
+      {has('leaves.approve') && <LeaveRequestsCard limit={10} />}
+
       {/* Charts */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -201,6 +205,11 @@ export default function DashboardPage(): ReactElement {
                   ? `${l.employee.firstName} ${l.employee.lastName}`
                   : 'Team member',
                 detail: `${dayMonth(l.startDate)} → ${dayMonth(l.endDate)}`,
+                sub: l.leaveType
+                  ? `${l.leaveType}${l.appliedAt ? ` · applied ${formatDateTime(l.appliedAt)}` : ''}`
+                  : l.appliedAt
+                    ? `Applied ${formatDateTime(l.appliedAt)}`
+                    : undefined,
               }))}
             />
           </CardContent>
@@ -283,7 +292,7 @@ function UpcomingSection({
   title: string;
   icon: typeof Cake;
   loading: boolean;
-  items: Array<{ key: string; label: string; detail: string }>;
+  items: Array<{ key: string; label: string; detail: string; sub?: string }>;
   empty: string;
 }): ReactElement {
   return (
@@ -300,9 +309,12 @@ function UpcomingSection({
         // of the dashboard off-screen, but everyone is reachable.
         <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
           {items.map((i) => (
-            <li key={i.key} className="flex items-center justify-between gap-2 text-sm">
-              <span className="truncate">{i.label}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{i.detail}</span>
+            <li key={i.key} className="text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate">{i.label}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{i.detail}</span>
+              </div>
+              {i.sub && <p className="truncate text-[11px] text-muted-foreground">{i.sub}</p>}
             </li>
           ))}
         </ul>

@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { type WorkedHoursSource } from '../lib/attendance-hours.js';
 export declare const updateConfigSchema: z.ZodObject<{
     enabledMethods: z.ZodArray<z.ZodEnum<["face", "qr", "dynamic_qr", "ip", "site", "geofence", "device", "manual"]>, "many">;
     settings: z.ZodOptional<z.ZodObject<{
@@ -293,6 +294,15 @@ export declare const breakStartSchema: z.ZodObject<{
 }>;
 export declare const breakEndSchema: z.ZodObject<{}, "strip", z.ZodTypeAny, {}, {}>;
 export declare function checkIn(req: Request, res: Response): Promise<void>;
+export type LiveRow = WorkedHoursSource & {
+    employeeId?: unknown;
+};
+/**
+ * `withLiveHours` for a list of rows (any mix of employees). Only an open row
+ * from an earlier day needs its owner's shift; those owners' shifts are loaded
+ * in one query, and only when there is such a row.
+ */
+export declare function withLiveHoursAll<T extends LiveRow>(rows: T[], now?: Date): Promise<T[]>;
 export declare function checkOut(req: Request, res: Response): Promise<void>;
 export declare function startBreak(req: Request, res: Response): Promise<void>;
 export declare function endBreak(_req: Request, res: Response): Promise<void>;
@@ -333,6 +343,35 @@ export declare const listRecordsSchema: z.ZodObject<{
     from?: Date | undefined;
     to?: Date | undefined;
 }>;
+export interface NamedArea {
+    name: string;
+    lat: number;
+    lng: number;
+    radius: number;
+}
+export declare function loadKnownAreas(): Promise<NamedArea[]>;
+/**
+ * The field sites assigned to each of `owners`, by employee id. A field
+ * employee punches in at their own site, so "SG Business Hub · 101 km away"
+ * says nothing useful — the site they were sent to does.
+ */
+export declare function loadAssignedSites(owners: string[]): Promise<Map<string, NamedArea[]>>;
+export type AreaVerdict = {
+    name: string;
+    distance: number;
+    inside: boolean;
+};
+/**
+ * Where a punch happened: its name, the distance in metres, and whether it
+ * is inside the area's radius. Inside an office area (site / geofence) that
+ * area wins; otherwise the nearest of the employee's own assigned sites,
+ * when they have any; otherwise the nearest office area. Null when there are
+ * no coordinates or nothing to compare with — the UI then shows lat/lng only.
+ */
+export declare function describeArea(loc: {
+    lat?: number;
+    lng?: number;
+} | undefined, areas: NamedArea[], ownSites?: NamedArea[]): AreaVerdict | null;
 export declare function listRecords(req: Request, res: Response): Promise<void>;
 export declare function myAttendance(req: Request, res: Response): Promise<void>;
 export declare function todayAttendance(_req: Request, res: Response): Promise<void>;

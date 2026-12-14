@@ -7,7 +7,7 @@ import { assertCanDecide, assertOwnOrCanDecide, canSeeAll, isApprover, scopeFilt
 import { audit } from '../services/audit.service.js';
 import { getUserId } from '../lib/async-context.js';
 import { isSameBusinessDay, startOfBusinessDay } from '../lib/business-day.js';
-import { isOnProbation } from '../lib/probation.js';
+import { isOnProbation, probationEndOf } from '../lib/probation.js';
 import { logger } from '../config/logger.js';
 import { availableBalance, cancelAndReleaseLeave, chargeLeaveBalance, ensureLeaveBalance, isUnpaidLeaveType, leaveWorkingDays, leaveYear, refundLeaveBalance, stampLeaveDays, unstampLeaveDays, } from '../services/leave-attendance.service.js';
 import { formatLeaveDates, leaveDecisionEmail, notifyLeaveDecision, notifyLeaveRequest, reportingManagerUserId, } from '../services/notification.service.js';
@@ -38,9 +38,13 @@ export function validateLeaveTypeRules(leaveType, employee, body, today = new Da
     if (leaveType.applicableGender && leaveType.applicableGender !== 'all' && employee.gender !== leaveType.applicableGender) {
         throw new ValidationAppError(`${leaveType.name} is only available to ${leaveType.applicableGender} employees`);
     }
-    // Unpaid leave costs the company nothing, so probation never bars it.
-    if (leaveType.probationAllowed === false && !isUnpaidLeaveType(leaveType) && isOnProbation(employee, today)) {
-        throw new ValidationAppError(`${leaveType.name} is not available during probation`);
+    // Company rule: every leave taken during probation (the first six months
+    // unless HR set another end) is unpaid, whatever the type's own
+    // `probationAllowed` says. Judged on the leave's first day, so leave that
+    // starts after probation ends may be paid even if applied for during it.
+    const leaveStarts = body.startDate ?? today;
+    if (!isUnpaidLeaveType(leaveType) && isOnProbation(employee, leaveStarts)) {
+        throw new AppError(`On probation until ${formatBusinessDate(probationEndOf(employee))} — leave before then can only be taken as Unpaid Leave`, 400, 'PROBATION_UNPAID_ONLY');
     }
     if (body.isHalfDay && leaveType.halfDayAllowed === false) {
         throw new ValidationAppError(`${leaveType.name} cannot be taken as a half day`);
@@ -48,6 +52,12 @@ export function validateLeaveTypeRules(leaveType, employee, body, today = new Da
     if (leaveType.attachmentRequired && !body.attachments?.length) {
         throw new ValidationAppError(`${leaveType.name} requires a supporting attachment`);
     }
+}
+/** "10 Dec 2026" for a business-day label (stored at UTC midnight of the day it names). */
+function formatBusinessDate(date) {
+    if (!date)
+        return 'probation ends';
+    return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 }
 /** Tell the applicant's reporting manager about a new application. Never throws. */
 async function notifyReportingManager(emp, leaveType, doc) {
@@ -189,11 +199,27 @@ export async function listLeaveBalances(req, res) {
         limit: q.limit,
         sort: '-year',
         populate: [
-            { path: 'employeeId', select: 'firstName lastName employeeId' },
+            { path: 'employeeId', select: 'firstName lastName employeeId joiningDate probationEndDate confirmationDate' },
             { path: 'leaveTypeId', select: 'name code color paidLeave' },
         ],
     });
-    res.json({ success: true, data: result.data, pagination: result.pagination });
+    const data = result.data.map((row) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const plain = typeof row.toJSON === 'function' ? row.toJSON() : row;
+        const emp = typeof plain.employeeId === 'object' ? plain.employeeId : null;
+        const lockedUntil = emp ? paidLockedUntil(plain.leaveTypeId, emp) : null;
+        return lockedUntil ? { ...plain, lockedUntil } : plain;
+    });
+    res.json({ success: true, data, pagination: result.pagination });
+}
+/**
+ * While the employee is on probation a paid balance cannot be used (company
+ * rule: probation leave is unpaid): the day it unlocks, else null.
+ */
+function paidLockedUntil(leaveType, employee, today = new Date()) {
+    if (!leaveType || isUnpaidLeaveType(leaveType) || !isOnProbation(employee, today))
+        return null;
+    return probationEndOf(employee);
 }
 export async function myLeaveBalances(req, res) {
     const employee = await getCurrentEmployee();
@@ -211,12 +237,14 @@ export async function myLeaveBalances(req, res) {
     const list = types.map((t) => {
         const existing = existingBalances.find((b) => String(typeof b.leaveTypeId === 'object' ? b.leaveTypeId._id : b.leaveTypeId) === String(t._id));
         const unpaid = isUnpaidLeaveType(t);
+        // Paid balances are locked while the employee is on probation.
+        const lockedUntil = paidLockedUntil(t, employee);
         if (existing) {
             if (typeof existing.leaveTypeId === 'object' && existing.leaveTypeId) {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 existing.leaveTypeId.paidLeave = !unpaid;
             }
-            return existing;
+            return lockedUntil ? { ...existing, lockedUntil } : existing;
         }
         return {
             _id: `virtual_${t._id}`,
@@ -234,6 +262,7 @@ export async function myLeaveBalances(req, res) {
             carried: 0,
             adjusted: 0,
             balance: 0,
+            ...(lockedUntil ? { lockedUntil } : {}),
         };
     });
     res.json({ success: true, data: list });

@@ -1,10 +1,11 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   expenseCategoriesApi,
   expenseClaimsApi,
   type ExpenseCategoryInput,
   type ExpenseClaimInput,
+  type ExpenseReportParams,
 } from '@/lib/expense-claims.api';
 
 
@@ -79,6 +80,7 @@ export function useCreateExpenseClaim() {
     mutationFn: (input: ExpenseClaimInput) => expenseClaimsApi.create(input),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-claims'] });
+      qc.invalidateQueries({ queryKey: ['expense-reports'] });
       toast.success('Expense claim submitted');
     },
   });
@@ -90,6 +92,7 @@ export function useUpdateExpenseClaim() {
       expenseClaimsApi.update(id, input),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-claims'] });
+      qc.invalidateQueries({ queryKey: ['expense-reports'] });
       toast.success('Claim updated');
     },
   });
@@ -100,6 +103,7 @@ export function useDeleteExpenseClaim() {
     mutationFn: (id: string) => expenseClaimsApi.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-claims'] });
+      qc.invalidateQueries({ queryKey: ['expense-reports'] });
       toast.success('Claim deleted');
     },
   });
@@ -110,6 +114,7 @@ export function useApproveExpenseClaim() {
     mutationFn: ({ id, acceptedAmount }: { id: string; acceptedAmount?: number }) => expenseClaimsApi.approve(id, acceptedAmount),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-claims'] });
+      qc.invalidateQueries({ queryKey: ['expense-reports'] });
       toast.success('Claim approved');
     },
   });
@@ -121,6 +126,7 @@ export function useRejectExpenseClaim() {
       expenseClaimsApi.reject(id, reason),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-claims'] });
+      qc.invalidateQueries({ queryKey: ['expense-reports'] });
       toast.success('Claim rejected');
     },
   });
@@ -132,13 +138,16 @@ export function useReimburseExpenseClaim() {
       expenseClaimsApi.reimburse(id, reimbursementRef),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expense-claims'] });
+      qc.invalidateQueries({ queryKey: ['expense-reports'] });
       toast.success('Claim reimbursed');
     },
   });
 }
-export function useExpenseReports(year?: number) {
+export function useExpenseReports(params?: ExpenseReportParams) {
   return useQuery({
-    queryKey: ['expense-reports', year],
-    queryFn: () => expenseClaimsApi.reports(year),
+    queryKey: ['expense-reports', params],
+    queryFn: () => expenseClaimsApi.reports(params),
+    // Keep the last figures on screen while a new filter loads.
+    placeholderData: keepPreviousData,
   });
 }

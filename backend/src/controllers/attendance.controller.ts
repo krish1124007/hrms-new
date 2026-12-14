@@ -441,7 +441,7 @@ function withLiveHours<T extends WorkedHoursSource>(att: T, shift: IShift | null
   return { ...plain, totalWorkingHours: computeHours(att, now) };
 }
 
-type LiveRow = WorkedHoursSource & { employeeId?: unknown };
+export type LiveRow = WorkedHoursSource & { employeeId?: unknown };
 
 /** An `employeeId` that may be populated, as a string. */
 const ownerKey = (employeeId: unknown): string =>
@@ -468,7 +468,7 @@ async function shiftsOf(owners: Set<string>): Promise<Map<string, IShift | null>
  * from an earlier day needs its owner's shift; those owners' shifts are loaded
  * in one query, and only when there is such a row.
  */
-async function withLiveHoursAll<T extends LiveRow>(rows: T[], now: Date = new Date()): Promise<T[]> {
+export async function withLiveHoursAll<T extends LiveRow>(rows: T[], now: Date = new Date()): Promise<T[]> {
   const today = startOfDay(now).getTime();
   const owners = new Set(
     rows
@@ -737,14 +737,14 @@ function dateRangeFilter(q: {
  * No external geocoding service is involved — it is all local data.
  * ─────────────────────────────────────────────────────────────────── */
 
-interface NamedArea {
+export interface NamedArea {
   name: string;
   lat: number;
   lng: number;
   radius: number;
 }
 
-async function loadKnownAreas(): Promise<NamedArea[]> {
+export async function loadKnownAreas(): Promise<NamedArea[]> {
   const [sites, zones] = await Promise.all([
     AttendanceSite.find({ isActive: true }).select('name location radius').lean().exec(),
     GeofenceZone.find({}).select('name center radius').lean().exec(),
@@ -775,7 +775,7 @@ async function loadKnownAreas(): Promise<NamedArea[]> {
  * employee punches in at their own site, so "SG Business Hub · 101 km away"
  * says nothing useful — the site they were sent to does.
  */
-async function loadAssignedSites(owners: string[]): Promise<Map<string, NamedArea[]>> {
+export async function loadAssignedSites(owners: string[]): Promise<Map<string, NamedArea[]>> {
   const byOwner = new Map<string, NamedArea[]>();
   if (owners.length === 0) return byOwner;
   const sites = await FieldSite.find({ assignedTo: { $in: owners }, 'location.coordinates.1': { $exists: true } })
@@ -793,7 +793,7 @@ async function loadAssignedSites(owners: string[]): Promise<Map<string, NamedAre
   return byOwner;
 }
 
-type AreaVerdict = { name: string; distance: number; inside: boolean };
+export type AreaVerdict = { name: string; distance: number; inside: boolean };
 
 /** Nearest of `areas` to a point, or null when there are none. */
 function nearestArea(loc: { lat: number; lng: number }, areas: NamedArea[]): AreaVerdict | null {
@@ -814,7 +814,7 @@ function nearestArea(loc: { lat: number; lng: number }, areas: NamedArea[]): Are
  * when they have any; otherwise the nearest office area. Null when there are
  * no coordinates or nothing to compare with — the UI then shows lat/lng only.
  */
-function describeArea(
+export function describeArea(
   loc: { lat?: number; lng?: number } | undefined,
   areas: NamedArea[],
   ownSites: NamedArea[] = [],

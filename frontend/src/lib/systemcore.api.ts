@@ -228,7 +228,13 @@ export interface EmployeeLogin {
   status: 'active' | 'inactive' | 'invited' | string;
   lastLogin?: string;
   /** The login's role — name and description, never its permission list. Null if the role was deleted. */
-  role?: { _id: string; name: string; slug: string; description?: string } | null;
+  role?: { _id: string; name: string; slug: string; description?: string; isSystem?: boolean } | null;
+}
+
+/** An employee's login as `GET /employees` (the list) returns it: sign-in status and role name, never permissions. */
+export interface EmployeeLoginSummary {
+  status: 'active' | 'inactive' | 'invited' | string;
+  role: { _id: string; name: string; slug: string; isSystem: boolean } | null;
 }
 
 /** A login just made for an employee (`POST /employees/:id/login`, `POST /employees/logins`). */
@@ -304,6 +310,8 @@ export interface Employee {
   userId?: EmployeeLogin | string | null;
   /** `GET /employees/:id` only: whether their login opens Field Visits (role or own permissions). */
   fieldAccess?: boolean;
+  /** `GET /employees` (the list) only: their login's status and role; null when they have no login. */
+  login?: EmployeeLoginSummary | null;
   createdAt: string;
   updatedAt: string;
 }

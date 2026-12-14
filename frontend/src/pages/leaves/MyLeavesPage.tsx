@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Lock, Plus, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -69,6 +69,8 @@ export default function MyLeavesPage(): ReactElement {
   const year = Number(todayKey().slice(0, 4));
   const [page, setPage] = useState(1);
   const { data: balances } = useMyLeaveBalances(year);
+  // The server marks paid balances while the employee is on probation.
+  const probationUntil = (balances?.data ?? []).find((b) => b.lockedUntil)?.lockedUntil;
   const {
     data: requests,
     isLoading,
@@ -200,6 +202,19 @@ export default function MyLeavesPage(): ReactElement {
         <NoEmployeeProfileNotice feature="leave" />
       ) : (
         <>
+          {probationUntil && (
+            <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+              <Lock className="mt-0.5 size-4 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-medium text-foreground">You are on probation until {formatDate(probationUntil)}</p>
+                <p className="text-muted-foreground">
+                  Until then every leave is unpaid — apply as Unpaid Leave. Your paid leave below is counted from
+                  the month probation ends and can be used from {formatDate(probationUntil)}.
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {(balances?.data ?? []).map((b) => {
               const lt = typeof b.leaveTypeId === 'object' ? b.leaveTypeId : null;
@@ -219,6 +234,14 @@ export default function MyLeavesPage(): ReactElement {
                     {lt && <span className="size-2 rounded-full" style={{ backgroundColor: lt.color }} />}
                     {lt?.name ?? 'Leave'}
                     {isUnpaid && <span className="ml-auto text-xs font-normal text-amber-500">(Unpaid)</span>}
+                    {b.lockedUntil && (
+                      <span
+                        className="ml-auto inline-flex items-center gap-1 text-xs font-normal text-amber-600"
+                        title="Paid leave can be used once probation ends"
+                      >
+                        <Lock className="size-3" /> from {formatDate(b.lockedUntil)}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-2 text-2xl font-semibold text-foreground">{remaining}</div>
                   <div className="text-xs text-muted-foreground">
@@ -254,6 +277,12 @@ export default function MyLeavesPage(): ReactElement {
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)}>
           <DialogBody className="space-y-4">
+            {probationUntil && (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+                On probation until {formatDate(probationUntil)}: leave starting before then can only be taken as
+                Unpaid Leave.
+              </p>
+            )}
             <div>
               <Label htmlFor="lr-type">Leave type *</Label>
               <Select id="lr-type" {...register('leaveTypeId')}>

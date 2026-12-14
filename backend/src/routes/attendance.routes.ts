@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as ctrl from '../controllers/attendance.controller.js';
 import * as res from '../controllers/attendance-resources.controller.js';
+import * as reports from '../controllers/attendance-report.controller.js';
 import * as tracking from '../controllers/field-tracking.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { requirePermission } from '../middleware/permission.middleware.js';
@@ -108,6 +109,21 @@ router.get(
   requirePermission('attendance.view'),
   validate(ctrl.reportQuerySchema, 'query'),
   asyncHandler(ctrl.attendanceReport),
+);
+// One employee's period, day by day, with totals and leaves. Anyone may read
+// their own; someone else's needs `attendance.view` and scope (checked in the
+// controller — HR anybody, a manager their direct reports).
+router.get(
+  '/employee/:id/report',
+  validate(reports.employeeReportQuerySchema, 'query'),
+  asyncHandler(reports.employeeAttendanceReport),
+);
+// Employee-wise totals for a period — scoped like the records list.
+router.get(
+  '/summary',
+  requirePermission('attendance.view'),
+  validate(reports.attendanceSummaryQuerySchema, 'query'),
+  asyncHandler(reports.attendanceSummary),
 );
 
 // ---------- SITES ----------

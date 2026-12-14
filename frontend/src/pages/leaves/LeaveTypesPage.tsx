@@ -161,7 +161,7 @@ export default function LeaveTypesPage(): ReactElement {
       cell: (lt) => {
         const rules = [
           lt.applicableGender && lt.applicableGender !== 'all' ? `${lt.applicableGender} only` : null,
-          lt.probationAllowed !== false ? 'open to probationers' : 'not for probationers',
+          lt.paidLeave === false ? 'open to probationers' : 'after probation',
           lt.halfDayAllowed ? 'half days' : null,
           lt.attachmentRequired ? 'attachment required' : null,
         ].filter(Boolean);
@@ -261,6 +261,10 @@ export default function LeaveTypesPage(): ReactElement {
                 <option value="female">Female</option>
               </Select>
             </div>
+            <p className="text-xs text-muted-foreground">
+              Probation rule: during probation (6 months from joining, or the probation end date set on the
+              employee) every leave is unpaid, and paid types are pro-rated from the month probation ends.
+            </p>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <label className="flex items-center gap-2">
                 <input type="checkbox" {...register('paidLeave')} /> Paid leave
@@ -273,9 +277,6 @@ export default function LeaveTypesPage(): ReactElement {
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" {...register('attachmentRequired')} /> Attachment required
-              </label>
-              <label className="flex items-center gap-2" title="Employees still on probation may apply for this type">
-                <input type="checkbox" {...register('probationAllowed')} /> Allowed during probation
               </label>
               <label className="flex items-center gap-2" title="Inactive types cannot be applied for and are not allocated when a year opens">
                 <input type="checkbox" {...register('isActive')} /> Active

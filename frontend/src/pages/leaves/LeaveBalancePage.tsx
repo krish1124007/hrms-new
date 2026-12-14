@@ -2,7 +2,8 @@ import { useState, type ReactElement } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CalendarPlus } from 'lucide-react';
+import { CalendarPlus, Lock } from 'lucide-react';
+import { formatDate } from '@/lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -139,6 +140,14 @@ export default function LeaveBalancePage(): ReactElement {
         return (
           <span className="font-semibold">
             {(b.allocated ?? 0) + (b.carried ?? 0) + (b.adjusted ?? 0) - (b.used ?? 0)}
+            {b.lockedUntil && (
+              <span
+                className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-amber-600"
+                title="On probation: paid leave can be used once probation ends"
+              >
+                <Lock className="size-3" /> on probation till {formatDate(b.lockedUntil)}
+              </span>
+            )}
           </span>
         );
       },

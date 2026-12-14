@@ -65,6 +65,11 @@ export interface LeaveBalance {
   carried: number;
   adjusted: number;
   balance: number;
+  /**
+   * Set while the employee is on probation, for paid types: the day the
+   * balance can first be used (company rule — probation leave is unpaid).
+   */
+  lockedUntil?: string;
 }
 
 /** What opening a leave year did. */

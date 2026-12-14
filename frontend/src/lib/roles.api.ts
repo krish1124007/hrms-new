@@ -45,6 +45,50 @@ export function roleFieldScope(role: Pick<AssignableRole, 'slug' | 'fieldAccess'
   return 'Field Visits: own visits';
 }
 
+/** Names of the seeded (system) roles — backend `DEFAULT_ROLES`. */
+const SEEDED_ROLE_NAMES = new Set(
+  ['Admin', 'HR Manager', 'HR Executive', 'Manager', 'Employee', 'Field Employee', 'Field Manager'].map((n) =>
+    n.toLowerCase(),
+  ),
+);
+
+type NamedRole = { _id: string; name: string; isSystem?: boolean };
+
+/**
+ * A role's name as people should see it: a custom role that shares its name
+ * with another role (an old custom "HR Manager" beside the system one) gets
+ * "(custom)", so the two can be told apart in pickers and lists. With `all`
+ * the check is against the actual roles; without it (a screen that cannot
+ * list roles) against the seeded names.
+ */
+export function roleDisplayName(role: NamedRole, all?: readonly NamedRole[]): string {
+  if (role.isSystem !== false) return role.name;
+  const name = role.name.trim().toLowerCase();
+  const twin = all
+    ? all.some((other) => other._id !== role._id && other.name.trim().toLowerCase() === name)
+    : SEEDED_ROLE_NAMES.has(name);
+  return twin ? `${role.name} (custom)` : role.name;
+}
+
+/** Badge colours of the seeded roles; custom roles get a neutral badge. */
+export function roleBadgeClass(slug: string | undefined): string {
+  switch (slug) {
+    case 'admin':
+      return 'border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400';
+    case 'hr_manager':
+    case 'hr_executive':
+      return 'border-pink-500/20 bg-pink-500/10 text-pink-600 dark:text-pink-400';
+    case 'manager':
+    case 'field_manager':
+      return 'border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400';
+    case 'employee':
+    case 'field_employee':
+      return 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
+    default:
+      return 'border-border bg-muted text-muted-foreground';
+  }
+}
+
 /** The seeded role a field employee should have. */
 export const FIELD_EMPLOYEE_SLUG = 'field_employee';
 /** The seeded role a new login gets by default. */

@@ -393,8 +393,9 @@ describe('ensureLeaveBalance', () => {
   const balance = (emp: IEmployee, type: ILeaveType, year = 2026) =>
     LeaveBalance.findOne(keyOf(emp, type, year)).lean().exec();
 
-  it('creates the row with the pro-rated allocation for a mid-year joiner', async () => {
-    const emp = await makeEmployee({ joiningDate: new Date('2026-07-15') });
+  it('creates the row with the allocation pro-rated from the end of probation', async () => {
+    // Joined 15 Jan 2026 → probation to 15 Jul → 12 × 6/12 = 6.
+    const emp = await makeEmployee({ joiningDate: new Date('2026-01-15') });
     const type = await makeType(true);
 
     await ensureLeaveBalance(keyOf(emp, type), type);
@@ -433,7 +434,7 @@ describe('ensureLeaveBalance', () => {
   });
 
   it("charging approved leave with no balance row yet uses the pro-rated figure, not the year's quota", async () => {
-    const emp = await makeEmployee({ joiningDate: new Date('2026-07-15') });
+    const emp = await makeEmployee({ joiningDate: new Date('2026-01-15') });
     const type = await makeType(true);
     const leave = await approvedLeave(emp, type, '2026-10-12', '2026-10-13', { days: 2 });
 

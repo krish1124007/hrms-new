@@ -15,9 +15,9 @@ export declare const listAuditLogsQuerySchema: z.ZodObject<{
     limit: number;
     search?: string | undefined;
     action?: "create" | "delete" | "update" | "login" | "logout" | "export" | "import" | "failure" | undefined;
-    userId?: string | undefined;
     from?: string | undefined;
     to?: string | undefined;
+    userId?: string | undefined;
     entity?: string | undefined;
     entityId?: string | undefined;
 }, {
@@ -25,9 +25,9 @@ export declare const listAuditLogsQuerySchema: z.ZodObject<{
     limit?: number | undefined;
     search?: string | undefined;
     action?: "create" | "delete" | "update" | "login" | "logout" | "export" | "import" | "failure" | undefined;
-    userId?: string | undefined;
     from?: string | undefined;
     to?: string | undefined;
+    userId?: string | undefined;
     entity?: string | undefined;
     entityId?: string | undefined;
 }>;

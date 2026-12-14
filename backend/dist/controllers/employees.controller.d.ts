@@ -21,18 +21,18 @@ export declare const createEmployeeSchema: z.ZodObject<{
             country: z.ZodOptional<z.ZodOptional<z.ZodString>>;
             zip: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         }, "strip", z.ZodTypeAny, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }>>;
         permanent: z.ZodOptional<z.ZodObject<{
@@ -43,52 +43,52 @@ export declare const createEmployeeSchema: z.ZodObject<{
             country: z.ZodOptional<z.ZodOptional<z.ZodString>>;
             zip: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         }, "strip", z.ZodTypeAny, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }>>;
     }, "strip", z.ZodTypeAny, {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     }, {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     }>>;
@@ -149,13 +149,13 @@ export declare const createEmployeeSchema: z.ZodObject<{
         relation: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         phone: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     }, "strip", z.ZodTypeAny, {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     }, {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     }>>;
     probationEndDate: z.ZodOptional<z.ZodDate>;
     noticePeriod: z.ZodOptional<z.ZodNumber>;
@@ -163,43 +163,43 @@ export declare const createEmployeeSchema: z.ZodObject<{
     roleId: z.ZodOptional<z.ZodString>;
     password: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
+    email: string;
     firstName: string;
     lastName: string;
-    email: string;
     joiningDate: Date;
     employmentType: "full-time" | "part-time" | "contract" | "intern";
     createUserAccount: boolean;
-    personalEmail?: string | undefined;
-    phone?: string | undefined;
-    dateOfBirth?: Date | undefined;
-    gender?: "male" | "female" | "other" | undefined;
-    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
-    bloodGroup?: string | undefined;
-    profileImage?: string | undefined;
     shift?: string | undefined;
+    password?: string | undefined;
+    roleId?: string | undefined;
     address?: {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     } | undefined;
+    phone?: string | undefined;
+    personalEmail?: string | undefined;
+    dateOfBirth?: Date | undefined;
+    gender?: "other" | "male" | "female" | undefined;
+    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
+    bloodGroup?: string | undefined;
+    profileImage?: string | undefined;
+    requireLocation?: boolean | undefined;
     department?: string | undefined;
     designation?: string | undefined;
-    requireLocation?: boolean | undefined;
-    isFieldStaff?: boolean | undefined;
-    salaryStructureId?: string | null | undefined;
     reportingManager?: string | undefined;
     confirmationDate?: Date | undefined;
     workLocation?: string | undefined;
@@ -211,6 +211,8 @@ export declare const createEmployeeSchema: z.ZodObject<{
         otherAllowances?: Record<string, number> | undefined;
         tdsMonthly?: number | undefined;
     } | undefined;
+    isFieldStaff?: boolean | undefined;
+    salaryStructureId?: string | null | undefined;
     bankDetails?: {
         bankName?: string | undefined;
         accountNumber?: string | undefined;
@@ -218,50 +220,48 @@ export declare const createEmployeeSchema: z.ZodObject<{
         panNumber?: string | undefined;
     } | undefined;
     emergencyContact?: {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     } | undefined;
     probationEndDate?: Date | undefined;
     noticePeriod?: number | undefined;
-    roleId?: string | undefined;
-    password?: string | undefined;
 }, {
+    email: string;
     firstName: string;
     lastName: string;
-    email: string;
     joiningDate: Date;
-    personalEmail?: string | undefined;
-    phone?: string | undefined;
-    dateOfBirth?: Date | undefined;
-    gender?: "male" | "female" | "other" | undefined;
-    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
-    bloodGroup?: string | undefined;
-    profileImage?: string | undefined;
     shift?: string | undefined;
+    password?: string | undefined;
+    roleId?: string | undefined;
     address?: {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     } | undefined;
+    phone?: string | undefined;
+    personalEmail?: string | undefined;
+    dateOfBirth?: Date | undefined;
+    gender?: "other" | "male" | "female" | undefined;
+    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
+    bloodGroup?: string | undefined;
+    profileImage?: string | undefined;
+    requireLocation?: boolean | undefined;
     department?: string | undefined;
     designation?: string | undefined;
-    requireLocation?: boolean | undefined;
-    isFieldStaff?: boolean | undefined;
-    salaryStructureId?: string | null | undefined;
     reportingManager?: string | undefined;
     confirmationDate?: Date | undefined;
     employmentType?: "full-time" | "part-time" | "contract" | "intern" | undefined;
@@ -274,6 +274,8 @@ export declare const createEmployeeSchema: z.ZodObject<{
         otherAllowances?: Record<string, number> | undefined;
         tdsMonthly?: number | undefined;
     } | undefined;
+    isFieldStaff?: boolean | undefined;
+    salaryStructureId?: string | null | undefined;
     bankDetails?: {
         bankName?: string | undefined;
         accountNumber?: string | undefined;
@@ -281,15 +283,13 @@ export declare const createEmployeeSchema: z.ZodObject<{
         panNumber?: string | undefined;
     } | undefined;
     emergencyContact?: {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     } | undefined;
     probationEndDate?: Date | undefined;
     noticePeriod?: number | undefined;
     createUserAccount?: boolean | undefined;
-    roleId?: string | undefined;
-    password?: string | undefined;
 }>;
 export declare const updateEmployeeSchema: z.ZodObject<Omit<{
     firstName: z.ZodOptional<z.ZodString>;
@@ -311,18 +311,18 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
             country: z.ZodOptional<z.ZodOptional<z.ZodString>>;
             zip: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         }, "strip", z.ZodTypeAny, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }>>;
         permanent: z.ZodOptional<z.ZodObject<{
@@ -333,52 +333,52 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
             country: z.ZodOptional<z.ZodOptional<z.ZodString>>;
             zip: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         }, "strip", z.ZodTypeAny, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }>>;
     }, "strip", z.ZodTypeAny, {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     }, {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     }>>>;
@@ -436,54 +436,53 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
         relation: z.ZodOptional<z.ZodOptional<z.ZodString>>;
         phone: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     }, "strip", z.ZodTypeAny, {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     }, {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     }>>>;
     probationEndDate: z.ZodOptional<z.ZodOptional<z.ZodDate>>;
     noticePeriod: z.ZodOptional<z.ZodOptional<z.ZodNumber>>;
     createUserAccount: z.ZodOptional<z.ZodDefault<z.ZodBoolean>>;
     roleId: z.ZodOptional<z.ZodOptional<z.ZodString>>;
     password: z.ZodOptional<z.ZodOptional<z.ZodString>>;
-}, "createUserAccount" | "roleId">, "strip", z.ZodTypeAny, {
-    firstName?: string | undefined;
-    lastName?: string | undefined;
-    email?: string | undefined;
-    personalEmail?: string | undefined;
-    phone?: string | undefined;
-    dateOfBirth?: Date | undefined;
-    gender?: "male" | "female" | "other" | undefined;
-    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
-    bloodGroup?: string | undefined;
-    profileImage?: string | undefined;
+}, "roleId" | "createUserAccount">, "strip", z.ZodTypeAny, {
     shift?: string | undefined;
+    email?: string | undefined;
+    password?: string | undefined;
     address?: {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     } | undefined;
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+    phone?: string | undefined;
+    personalEmail?: string | undefined;
+    dateOfBirth?: Date | undefined;
+    gender?: "other" | "male" | "female" | undefined;
+    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
+    bloodGroup?: string | undefined;
+    profileImage?: string | undefined;
+    requireLocation?: boolean | undefined;
     department?: string | undefined;
     designation?: string | undefined;
-    requireLocation?: boolean | undefined;
-    isFieldStaff?: boolean | undefined;
-    salaryStructureId?: string | null | undefined;
     reportingManager?: string | undefined;
     joiningDate?: Date | undefined;
     confirmationDate?: Date | undefined;
@@ -497,6 +496,8 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
         otherAllowances?: Record<string, number> | undefined;
         tdsMonthly?: number | undefined;
     } | undefined;
+    isFieldStaff?: boolean | undefined;
+    salaryStructureId?: string | null | undefined;
     bankDetails?: {
         bankName?: string | undefined;
         accountNumber?: string | undefined;
@@ -504,48 +505,46 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
         panNumber?: string | undefined;
     } | undefined;
     emergencyContact?: {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     } | undefined;
     probationEndDate?: Date | undefined;
     noticePeriod?: number | undefined;
-    password?: string | undefined;
 }, {
-    firstName?: string | undefined;
-    lastName?: string | undefined;
-    email?: string | undefined;
-    personalEmail?: string | undefined;
-    phone?: string | undefined;
-    dateOfBirth?: Date | undefined;
-    gender?: "male" | "female" | "other" | undefined;
-    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
-    bloodGroup?: string | undefined;
-    profileImage?: string | undefined;
     shift?: string | undefined;
+    email?: string | undefined;
+    password?: string | undefined;
     address?: {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     } | undefined;
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+    phone?: string | undefined;
+    personalEmail?: string | undefined;
+    dateOfBirth?: Date | undefined;
+    gender?: "other" | "male" | "female" | undefined;
+    maritalStatus?: "single" | "married" | "divorced" | "widowed" | undefined;
+    bloodGroup?: string | undefined;
+    profileImage?: string | undefined;
+    requireLocation?: boolean | undefined;
     department?: string | undefined;
     designation?: string | undefined;
-    requireLocation?: boolean | undefined;
-    isFieldStaff?: boolean | undefined;
-    salaryStructureId?: string | null | undefined;
     reportingManager?: string | undefined;
     joiningDate?: Date | undefined;
     confirmationDate?: Date | undefined;
@@ -559,6 +558,8 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
         otherAllowances?: Record<string, number> | undefined;
         tdsMonthly?: number | undefined;
     } | undefined;
+    isFieldStaff?: boolean | undefined;
+    salaryStructureId?: string | null | undefined;
     bankDetails?: {
         bankName?: string | undefined;
         accountNumber?: string | undefined;
@@ -566,13 +567,12 @@ export declare const updateEmployeeSchema: z.ZodObject<Omit<{
         panNumber?: string | undefined;
     } | undefined;
     emergencyContact?: {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     } | undefined;
     probationEndDate?: Date | undefined;
     noticePeriod?: number | undefined;
-    password?: string | undefined;
 }>;
 export declare const updateStatusSchema: z.ZodObject<{
     status: z.ZodEnum<["active", "inactive", "terminated", "resigned", "onNotice"]>;
@@ -617,23 +617,27 @@ export declare const listQuerySchema: z.ZodObject<{
     sort: z.ZodOptional<z.ZodString>;
     /** `1` / `true`: soft-deleted employees too — honoured for `employees.delete` holders only. */
     includeDeleted: z.ZodOptional<z.ZodString>;
+    /** Their login's role: a role id or slug; `none` = no login. */
+    role: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
     page: number;
     limit: number;
-    sort?: string | undefined;
     status?: "active" | "inactive" | "terminated" | "resigned" | "onNotice" | undefined;
+    sort?: string | undefined;
+    search?: string | undefined;
+    role?: string | undefined;
     department?: string | undefined;
     designation?: string | undefined;
-    search?: string | undefined;
     includeDeleted?: string | undefined;
 }, {
-    sort?: string | undefined;
     status?: "active" | "inactive" | "terminated" | "resigned" | "onNotice" | undefined;
-    department?: string | undefined;
-    designation?: string | undefined;
+    sort?: string | undefined;
     page?: number | undefined;
     limit?: number | undefined;
     search?: string | undefined;
+    role?: string | undefined;
+    department?: string | undefined;
+    designation?: string | undefined;
     includeDeleted?: string | undefined;
 }>;
 export declare function listEmployees(req: Request, res: Response): Promise<void>;
@@ -694,18 +698,18 @@ export declare const updateSelfSchema: z.ZodObject<{
             country: z.ZodOptional<z.ZodString>;
             zip: z.ZodOptional<z.ZodString>;
         }, "strict", z.ZodTypeAny, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }>>;
         permanent: z.ZodOptional<z.ZodObject<{
@@ -716,52 +720,52 @@ export declare const updateSelfSchema: z.ZodObject<{
             country: z.ZodOptional<z.ZodString>;
             zip: z.ZodOptional<z.ZodString>;
         }, "strict", z.ZodTypeAny, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }, {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         }>>;
     }, "strict", z.ZodTypeAny, {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     }, {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     }>>;
@@ -770,69 +774,69 @@ export declare const updateSelfSchema: z.ZodObject<{
         relation: z.ZodOptional<z.ZodString>;
         phone: z.ZodOptional<z.ZodString>;
     }, "strict", z.ZodTypeAny, {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     }, {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     }>>;
     avatar: z.ZodOptional<z.ZodUnion<[z.ZodLiteral<"">, z.ZodString]>>;
 }, "strict", z.ZodTypeAny, {
-    personalEmail?: string | undefined;
-    phone?: string | undefined;
     address?: {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     } | undefined;
+    avatar?: string | undefined;
+    phone?: string | undefined;
+    personalEmail?: string | undefined;
     emergencyContact?: {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     } | undefined;
-    avatar?: string | undefined;
 }, {
-    personalEmail?: string | undefined;
-    phone?: string | undefined;
     address?: {
         current?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
         permanent?: {
+            country?: string | undefined;
+            state?: string | undefined;
             line1?: string | undefined;
             line2?: string | undefined;
             city?: string | undefined;
-            state?: string | undefined;
-            country?: string | undefined;
             zip?: string | undefined;
         } | undefined;
     } | undefined;
+    avatar?: string | undefined;
+    phone?: string | undefined;
+    personalEmail?: string | undefined;
     emergencyContact?: {
-        phone?: string | undefined;
         name?: string | undefined;
         relation?: string | undefined;
+        phone?: string | undefined;
     } | undefined;
-    avatar?: string | undefined;
 }>;
 /**
  * PATCH /employees/me — the caller updates their own contact details. The
@@ -848,13 +852,13 @@ export declare const directoryQuerySchema: z.ZodObject<{
 }, "strip", z.ZodTypeAny, {
     page: number;
     limit: number;
-    department?: string | undefined;
     search?: string | undefined;
-}, {
     department?: string | undefined;
+}, {
     page?: number | undefined;
     limit?: number | undefined;
     search?: string | undefined;
+    department?: string | undefined;
 }>;
 /** GET /employees/directory — employed colleagues, searchable by name, e-mail or Employee ID. */
 export declare function listDirectory(req: Request, res: Response): Promise<void>;

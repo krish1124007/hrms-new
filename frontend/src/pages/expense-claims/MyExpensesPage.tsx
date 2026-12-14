@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { Plus, Trash2, Upload, FileText, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Upload, FileText, Loader2, FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,8 +26,17 @@ import {
   useDeleteExpenseClaim,
   useExpenseCategories,
 } from '@/hooks/use-expense-claims';
+import { ExpenseFilterBar } from '@/components/expense-claims/ExpenseFilterBar';
+import {
+  NO_EXPENSE_FILTERS,
+  expenseFilterParams,
+  quickRanges,
+  type ExpenseFilters,
+} from '@/lib/expense-filters';
 import { documentsApi } from '@/lib/documents.api';
-import type { ExpenseClaim, ExpenseClaimStatus } from '@/lib/expense-claims.api';
+import { expenseClaimsApi, type ExpenseClaim, type ExpenseClaimStatus } from '@/lib/expense-claims.api';
+import { claimRows, downloadXlsx, exportFileStem, fetchAllClaims } from '@/lib/expense-export';
+import { apiErrorMessage } from '@/lib/api-error';
 import { travelSummary } from '@/lib/field-route';
 import { formatDate, todayIST } from '@/lib/format';
 import { isNoEmployeeProfileError } from '@/lib/api-error';
@@ -76,7 +85,37 @@ type FormValues = z.infer<typeof schema>;
 
 export default function MyExpensesPage(): ReactElement {
   const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch } = useMyExpenseClaims({ page, limit: PAGE_SIZE });
+  const [filters, setFilters] = useState<ExpenseFilters>(NO_EXPENSE_FILTERS);
+  const params = expenseFilterParams(filters);
+  const { data, isLoading, error, refetch } = useMyExpenseClaims({ ...params, page, limit: PAGE_SIZE });
+  const [exporting, setExporting] = useState(false);
+  // A different filter is a different result set — back to its first page.
+  const changeFilters = (next: ExpenseFilters): void => {
+    setFilters(next);
+    setPage(1);
+  };
+
+  /** Every one of my claims matching the filters (all pages), as an Excel sheet. */
+  const handleExport = async (): Promise<void> => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const { rows } = await fetchAllClaims(expenseClaimsApi.my, params);
+      if (rows.length === 0) {
+        toast.info('No expense claims to export');
+        return;
+      }
+      downloadXlsx(
+        [{ name: 'My expenses', rows: claimRows(rows, { withEmployee: false }) }],
+        `${exportFileStem('my-expenses', [filters.status, filters.from && `from_${filters.from}`, filters.to && `to_${filters.to}`, todayIST()])}.xlsx`,
+      );
+      toast.success(`Exported ${rows.length} expense claim${rows.length === 1 ? '' : 's'}`);
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Failed to export'));
+    } finally {
+      setExporting(false);
+    }
+  };
   const me = useMyEmployeeProfile();
   // Someone without an employee record (e.g. the seeded admin) has no claims.
   const noProfile = me.noProfile || isNoEmployeeProfileError(error);
@@ -223,9 +262,14 @@ export default function MyExpensesPage(): ReactElement {
         breadcrumbs={[{ label: 'Home', to: '/dashboard' }, { label: 'My Expenses' }]}
         actions={
           noProfile ? undefined : (
-            <Button size="sm" onClick={openDialog}>
-              <Plus className="size-4" /> New Claim
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => void handleExport()} loading={exporting}>
+                <FileSpreadsheet className="size-4" /> Export Excel
+              </Button>
+              <Button size="sm" onClick={openDialog}>
+                <Plus className="size-4" /> New Claim
+              </Button>
+            </div>
           )
         }
       />
@@ -234,6 +278,13 @@ export default function MyExpensesPage(): ReactElement {
         <NoEmployeeProfileNotice feature="expense claim" />
       ) : (
         <>
+          <ExpenseFilterBar
+            idPrefix="my"
+            ownOnly
+            value={filters}
+            onChange={changeFilters}
+            ranges={quickRanges(todayIST())}
+          />
           <DataTable
             columns={columns}
             data={data?.data ?? []}
@@ -242,7 +293,11 @@ export default function MyExpensesPage(): ReactElement {
             onRetry={() => void refetch()}
             rowKey={(c) => c._id}
             emptyTitle="No expense claims"
-            emptyDescription="Click 'New Claim' to submit your first expense"
+            emptyDescription={
+              Object.keys(params).length > 0
+                ? 'No claims match these filters'
+                : "Click 'New Claim' to submit your first expense"
+            }
           />
           <Pagination page={page} pages={data?.pagination?.pages ?? 1} onPageChange={setPage} />
         </>

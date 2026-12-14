@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { Ban, Check, X, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Check, X, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
@@ -25,9 +25,24 @@ import {
 } from '@/hooks/use-leaves';
 import { usePermissions } from '@/hooks/use-permissions';
 import type { LeaveRequest, LeaveStatus } from '@/lib/leaves.api';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const PAGE_SIZE = 25;
+
+/**
+ * Server-side sort orders (`?sort=`). Newest applications first by default,
+ * so HR sees what just came in; `appliedAt` is when the employee submitted it.
+ */
+const SORTS = {
+  '-appliedAt': 'Applied: newest first',
+  appliedAt: 'Applied: oldest first',
+  '-startDate': 'Leave start: latest first',
+  startDate: 'Leave start: earliest first',
+} as const;
+type SortKey = keyof typeof SORTS;
+
+/** When the request was submitted (IST); very old rows only carry `createdAt`. */
+const appliedOn = (r: LeaveRequest): string => r.appliedAt ?? r.createdAt;
 
 const STATUS_VARIANT: Record<LeaveStatus, 'success' | 'warning' | 'destructive' | 'secondary'> = {
   approved: 'success',
@@ -39,12 +54,18 @@ const STATUS_VARIANT: Record<LeaveStatus, 'success' | 'warning' | 'destructive' 
 export default function LeaveListPage(): ReactElement {
   const [status, setStatus] = useState<string>('');
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<SortKey>('-appliedAt');
   // Paged on the server — older requests are a page away, never silently cut off.
   const { data, isLoading, error, refetch } = useLeaveRequests({
     page,
     limit: PAGE_SIZE,
     status: status || undefined,
+    sort,
   });
+  const toggleAppliedSort = (): void => {
+    setSort((s) => (s === '-appliedAt' ? 'appliedAt' : '-appliedAt'));
+    setPage(1);
+  };
   const approve = useApproveLeave();
   const reject = useRejectLeave();
   const deleteLeave = useDeleteLeaveRequest();
@@ -116,6 +137,29 @@ export default function LeaveListPage(): ReactElement {
         `${formatDate(r.startDate)} → ${formatDate(r.endDate)}`,
     },
     { key: 'days', header: 'Days', cell: (r) => r.days },
+    {
+      key: 'appliedAt',
+      header: (
+        <button
+          type="button"
+          onClick={toggleAppliedSort}
+          className="inline-flex items-center gap-1 hover:text-foreground"
+          title="Sort by when the request was submitted"
+        >
+          Applied on
+          {sort === 'appliedAt' ? (
+            <ArrowUp className="size-3" />
+          ) : sort === '-appliedAt' ? (
+            <ArrowDown className="size-3" />
+          ) : null}
+        </button>
+      ),
+      cell: (r) => (
+        <span className="whitespace-nowrap text-sm" title="When the employee submitted the request (IST)">
+          {formatDateTime(appliedOn(r))}
+        </span>
+      ),
+    },
     {
       key: 'reason',
       header: 'Reason',
@@ -219,6 +263,21 @@ export default function LeaveListPage(): ReactElement {
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="cancelled">Cancelled</option>
+        </Select>
+        <Select
+          aria-label="Sort"
+          value={sort}
+          onChange={(e) => {
+            setSort(e.target.value as SortKey);
+            setPage(1);
+          }}
+          className="w-56"
+        >
+          {(Object.keys(SORTS) as SortKey[]).map((k) => (
+            <option key={k} value={k}>
+              {SORTS[k]}
+            </option>
+          ))}
         </Select>
       </div>
 

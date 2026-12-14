@@ -414,7 +414,7 @@ async function shiftsOf(owners) {
  * from an earlier day needs its owner's shift; those owners' shifts are loaded
  * in one query, and only when there is such a row.
  */
-async function withLiveHoursAll(rows, now = new Date()) {
+export async function withLiveHoursAll(rows, now = new Date()) {
     const today = startOfDay(now).getTime();
     const owners = new Set(rows
         .filter((r) => r.checkIn?.time && !r.checkOut?.time && r.date && startOfDay(new Date(r.date)).getTime() < today)
@@ -638,7 +638,7 @@ function dateRangeFilter(q) {
     }
     return undefined;
 }
-async function loadKnownAreas() {
+export async function loadKnownAreas() {
     const [sites, zones] = await Promise.all([
         AttendanceSite.find({ isActive: true }).select('name location radius').lean().exec(),
         GeofenceZone.find({}).select('name center radius').lean().exec(),
@@ -667,7 +667,7 @@ async function loadKnownAreas() {
  * employee punches in at their own site, so "SG Business Hub · 101 km away"
  * says nothing useful — the site they were sent to does.
  */
-async function loadAssignedSites(owners) {
+export async function loadAssignedSites(owners) {
     const byOwner = new Map();
     if (owners.length === 0)
         return byOwner;
@@ -703,7 +703,7 @@ function nearestArea(loc, areas) {
  * when they have any; otherwise the nearest office area. Null when there are
  * no coordinates or nothing to compare with — the UI then shows lat/lng only.
  */
-function describeArea(loc, areas, ownSites = []) {
+export function describeArea(loc, areas, ownSites = []) {
     if (typeof loc?.lat !== 'number' || typeof loc?.lng !== 'number')
         return null;
     const point = { lat: loc.lat, lng: loc.lng };

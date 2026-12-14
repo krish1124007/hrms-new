@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as ctrl from '../controllers/users.controller.js';
+import { listAccess } from '../controllers/access.controller.js';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import { requirePermission } from '../middleware/permission.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
@@ -13,6 +14,15 @@ router.get(
   requirePermission('users.view'),
   validate(ctrl.listQuerySchema, 'query'),
   asyncHandler(ctrl.listUsers),
+);
+// People & access: every login with its person, role and extra access. Before `/:id`.
+router.get('/access', requirePermission('users.view'), asyncHandler(listAccess));
+// One role for many logins; each row goes through PATCH /:id's checks.
+router.post(
+  '/bulk-role',
+  requirePermission('users.update'),
+  validate(ctrl.bulkRoleSchema),
+  asyncHandler(ctrl.bulkSetRole),
 );
 router.post(
   '/',
