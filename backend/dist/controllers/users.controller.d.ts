@@ -72,6 +72,38 @@ export declare function listUsers(req: Request, res: Response): Promise<void>;
 export declare function inviteUser(req: Request, res: Response): Promise<void>;
 export declare function getUser(req: Request, res: Response): Promise<void>;
 export declare function updateUser(req: Request, res: Response): Promise<void>;
+export declare const bulkRoleSchema: z.ZodObject<{
+    userIds: z.ZodEffects<z.ZodArray<z.ZodString, "many">, string[], string[]>;
+    roleId: z.ZodString;
+}, "strip", z.ZodTypeAny, {
+    roleId: string;
+    userIds: string[];
+}, {
+    roleId: string;
+    userIds: string[];
+}>;
+/** One login's outcome in a bulk role change. */
+export type BulkRoleResult = {
+    userId: string;
+    ok: true;
+    changed: boolean;
+} | {
+    userId: string;
+    ok: false;
+    code: string;
+    message: string;
+};
+/**
+ * `POST /users/bulk-role` `{ userIds, roleId }` — give many logins one role
+ * (the People & access page). Every login goes through exactly the checks of
+ * `PATCH /users/:id`: never your own role, never a user holding permissions
+ * you lack, never a role carrying permissions you lack; each change is
+ * audit-logged on its own. A refused or missing login does not stop the
+ * others — the answer is always 200 with one result per id, in the order
+ * sent. Only a missing role (404) or one the caller cannot hand out at all
+ * (403, the same for every row) refuses the whole request.
+ */
+export declare function bulkSetRole(req: Request, res: Response): Promise<void>;
 export declare function deleteUser(req: Request, res: Response): Promise<void>;
 /**
  * Admin-driven password reset. Sets `password` on the target user (the User

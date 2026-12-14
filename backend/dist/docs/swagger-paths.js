@@ -251,6 +251,37 @@ export const swaggerPaths = {
             responses: { ...res201('User invited'), ...{ 400: errResponses[400], 401: errResponses[401], 403: errResponses[403] } },
         },
     },
+    '/users/access': {
+        get: {
+            tags: ['Users'],
+            summary: 'People & access: every login with its person, role and extra access (users.view)',
+            description: 'Unpaged (the whole company). Each row: userId, name, email, status, lastLogin, role { _id, name, slug, isSystem, privileged }, customPermissions (as stored), extraPermissions (custom permissions the role does not already give), employee { _id, employeeId, status, isFieldStaff, isDeleted, department, designation } | null, directReports (employed people reporting to them), canApprove { leaves, expenses }, approverGap { missing, suggestion } | null (manages a team but lacks leaves.approve / expenses.approve; suggestion is the Manager / Field Manager role when it only adds access, else the missing permissions), editable, lockedReason (self | more_access | null). Also managersWithoutLogin.',
+            responses: { ...res200('Logins and managers without a login'), ...{ 401: errResponses[401], 403: errResponses[403] } },
+        },
+    },
+    '/users/bulk-role': {
+        post: {
+            tags: ['Users'],
+            summary: 'Give many logins one role (users.update)',
+            description: 'Every login goes through the checks of PATCH /users/{id}: never your own role, never a user holding permissions you lack; each change is audit-logged. 404 for an unknown role and 403 for a role you cannot hand out refuse the whole request; otherwise 200 with { role, changed, unchanged, failed, results: [{ userId, ok, changed } | { userId, ok: false, code, message }] } in the order sent.',
+            requestBody: {
+                required: true,
+                content: {
+                    'application/json': {
+                        schema: {
+                            type: 'object',
+                            required: ['userIds', 'roleId'],
+                            properties: {
+                                userIds: { type: 'array', items: { $ref: '#/components/schemas/ObjectId' }, minItems: 1, maxItems: 500 },
+                                roleId: { $ref: '#/components/schemas/ObjectId' },
+                            },
+                        },
+                    },
+                },
+            },
+            responses: { ...res200('Per-login results'), ...{ 400: errResponses[400], 401: errResponses[401], 403: errResponses[403], 404: errResponses[404] } },
+        },
+    },
     '/users/{id}': {
         get: {
             tags: ['Users'],
@@ -803,6 +834,35 @@ export const swaggerPaths = {
                 { name: 'departmentId', in: 'query', schema: { type: 'string' } },
             ],
             responses: { ...res200('Attendance report') },
+        },
+    },
+    '/attendance/employee/{id}/report': {
+        get: {
+            tags: ['Attendance'],
+            summary: "One employee's attendance report",
+            description: 'Every IST day of the period (leave, absent, holiday, week off and "no record" days included) with its ' +
+                'record, the period totals, the leave requests that touch it and the employee header. Own report for ' +
+                "anyone; someone else's needs attendance.view and scope (HR anybody, a manager direct reports).",
+            parameters: [
+                idParam(),
+                { name: 'from', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+                { name: 'to', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+            ],
+            responses: { ...res200('Employee attendance report'), ...{ 400: errResponses[400], 403: errResponses[403] } },
+        },
+    },
+    '/attendance/summary': {
+        get: {
+            tags: ['Attendance'],
+            summary: 'Employee-wise attendance totals for a period',
+            description: 'One row of totals per employee in scope (scoped like /attendance/records).',
+            parameters: [
+                { name: 'from', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+                { name: 'to', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+                { name: 'departmentId', in: 'query', schema: { type: 'string' } },
+                { name: 'search', in: 'query', schema: { type: 'string' } },
+            ],
+            responses: { ...res200('Attendance summary'), ...{ 400: errResponses[400], 403: errResponses[403] } },
         },
     },
     // Attendance — Sites

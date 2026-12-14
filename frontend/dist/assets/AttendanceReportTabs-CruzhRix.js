@@ -1,0 +1,6 @@
+import{c as n,j as a,L as r,t as o}from"./index-BhsPIi8F.js";import{L as s}from"./list-checks-NBQ_SLvq.js";/**
+ * @license lucide-react v0.469.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */const d=n("CalendarRange",[["rect",{width:"18",height:"18",x:"3",y:"4",rx:"2",key:"1hopcy"}],["path",{d:"M16 2v4",key:"4m81vk"}],["path",{d:"M3 10h18",key:"8toen8"}],["path",{d:"M8 2v4",key:"1cmpym"}],["path",{d:"M17 14h-6",key:"bkmgh3"}],["path",{d:"M13 18H7",key:"bb0bb7"}],["path",{d:"M7 14h.01",key:"1qa3f1"}],["path",{d:"M17 18h.01",key:"1bdyru"}]]),c=[{key:"records",label:"Day records",to:"/attendance/records",icon:s},{key:"summary",label:"Employee-wise summary",to:"/attendance/summary",icon:d}];function y({active:t}){return a.jsx("nav",{"aria-label":"Attendance views",className:"inline-flex h-10 items-center rounded-lg bg-muted p-1 text-muted-foreground",children:c.map(e=>a.jsxs(r,{to:e.to,"aria-current":e.key===t?"page":void 0,className:o("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",e.key===t?"bg-background text-foreground shadow-sm":"hover:text-foreground"),children:[a.jsx(e.icon,{className:"size-4"}),e.label]},e.key))})}export{y as A};

@@ -617,9 +617,9 @@ export declare const listQuerySchema: z.ZodObject<{
     status?: VisitStatus[] | undefined;
     sort?: string | undefined;
     employeeId?: string | undefined;
-    siteId?: string | undefined;
     from?: Date | undefined;
     to?: Date | undefined;
+    siteId?: string | undefined;
     purpose?: string | undefined;
 }, {
     status?: string | undefined;
@@ -627,9 +627,9 @@ export declare const listQuerySchema: z.ZodObject<{
     page?: number | undefined;
     limit?: number | undefined;
     employeeId?: string | undefined;
-    siteId?: string | undefined;
     from?: string | undefined;
     to?: string | undefined;
+    siteId?: string | undefined;
     purpose?: string | undefined;
 }>;
 export declare const myDayQuerySchema: z.ZodObject<{

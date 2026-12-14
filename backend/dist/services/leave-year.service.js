@@ -7,11 +7,13 @@
  * on 1 January — and anyone who joined mid-year was lazily given a full
  * year's `daysAllowed` the first time they applied.
  *
- *   • Pro-rata. Joined before the year → the full allowance. Joined during
- *     it → `daysAllowed × (12 − joiningMonthIndex) / 12`, the joining month
- *     counting in full (January is 12/12, December 1/12), rounded half-up to
- *     the nearest 0.5 day. The month is read in the business timezone, so an
- *     employee who started at 01:30 IST on 1 July joined in July.
+ *   • Pro-rata from the end of probation (company rule: the first six
+ *     months are unpaid; `paidLeaveFrom`). Probation ended before the year →
+ *     the full allowance. Ends during it → `daysAllowed × (12 − monthIndex) / 12`,
+ *     that month counting in full (January is 12/12, December 1/12), rounded
+ *     half-up to the nearest 0.5 day: joined 10 Jun, probation to 10 Dec →
+ *     24 days × 1/12 = 2 that year, the full 24 the next. The month is read
+ *     in the business timezone.
  *   • Allocation never overwrites. A balance row is only created where none
  *     exists, so HR's hand-set figures, `used` and `adjusted` survive any
  *     re-run. Unpaid and inactive types get no allocation; neither does a
@@ -38,7 +40,7 @@
 import { Types } from 'mongoose';
 import { logger } from '../config/logger.js';
 import { AppError } from '../lib/errors.js';
-import { isDuplicateKey, proRataAllocation } from '../lib/leave-allocation.js';
+import { isDuplicateKey, paidLeaveFrom, proRataAllocation } from '../lib/leave-allocation.js';
 import { Employee } from '../models/employee.model.js';
 import { LeaveBalance } from '../models/leave-balance.model.js';
 import { LeaveType } from '../models/leave-type.model.js';
@@ -75,7 +77,8 @@ export async function allocateLeaveType(employee, leaveType, year) {
     const key = { employeeId: employee._id, leaveTypeId: leaveType._id, year };
     if (await LeaveBalance.exists(key))
         return false;
-    const allocated = proRataAllocation(leaveType.daysAllowed ?? 0, employee.joiningDate, year);
+    const from = paidLeaveFrom(employee);
+    const allocated = from ? proRataAllocation(leaveType.daysAllowed ?? 0, from, year) : 0;
     if (!(allocated > 0))
         return false;
     try {
@@ -122,7 +125,10 @@ export async function allocateForEmployee(employee, year) {
  */
 function impliedAllocation(type, employee, year) {
     const createdAt = type.createdAt;
-    const from = createdAt && createdAt > employee.joiningDate ? createdAt : employee.joiningDate;
+    const eligible = paidLeaveFrom(employee);
+    if (!eligible)
+        return 0;
+    const from = createdAt && createdAt > eligible ? createdAt : eligible;
     return proRataAllocation(type.daysAllowed ?? 0, from, year);
 }
 /**
@@ -183,7 +189,7 @@ export async function openLeaveYear(year, opts = {}) {
     if (opts.employeeIds)
         filter._id = { $in: opts.employeeIds.map((id) => new Types.ObjectId(id)) };
     const employees = await Employee.find(filter)
-        .select('_id joiningDate')
+        .select('_id joiningDate probationEndDate confirmationDate')
         .lean()
         .exec();
     const counts = { created: 0, carried: 0, skipped: 0 };

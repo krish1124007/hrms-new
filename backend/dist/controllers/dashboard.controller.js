@@ -8,6 +8,8 @@ import { Task } from '../models/task.model.js';
 import { fieldTodayFigures, getDashboardData } from '../services/dashboard.service.js';
 import { UnauthorizedError } from '../lib/errors.js';
 import { startOfBusinessDay, endOfBusinessDay } from '../lib/business-day.js';
+import { currentEmployeeId } from '../lib/access.js';
+import { scopeFilter } from '../lib/approvals.js';
 /**
  * Tenant-facing dashboard aggregates.
  *
@@ -197,9 +199,80 @@ export async function upcoming(_req, res) {
             startDate: l.startDate,
             endDate: l.endDate,
             leaveType: lt && typeof lt === 'object' ? lt.name : undefined,
+            // When the request was submitted — HR asks "when did they apply?".
+            appliedAt: l.appliedAt ?? l.createdAt,
         };
     });
     res.json({ success: true, data: { birthdays, leaves } });
+}
+/* ─────────── Leave requests (approvers) ───────────
+ *
+ * The latest leave requests the caller can act on, with WHEN each was
+ * submitted: every pending one first (newest first), then the most recent
+ * decisions to fill up to `limit`. Scoped like the leave request list — HR
+ * (`leaves.approve_all` / `leaves.update`) everybody's, a manager their direct
+ * reports'. The caller's own requests are left out: nobody approves their own.
+ */
+const LEAVE_REQUESTS_MAX = 50;
+export async function leaveRequests(req, res) {
+    if (!req.user)
+        throw new UnauthorizedError();
+    const raw = Number(req.query.limit);
+    const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, LEAVE_REQUESTS_MAX) : 10;
+    const scope = await scopeFilter(req, 'leaves');
+    const self = await currentEmployeeId(req);
+    const filter = self ? { $and: [scope, { employeeId: { $ne: self } }] } : { ...scope };
+    const populate = [
+        { path: 'employeeId', select: 'firstName lastName employeeId profileImage' },
+        { path: 'leaveTypeId', select: 'name code color' },
+    ];
+    const [pendingCount, pending] = await Promise.all([
+        LeaveRequest.countDocuments({ ...filter, status: 'pending' }),
+        LeaveRequest.find({ ...filter, status: 'pending' })
+            .sort({ appliedAt: -1, createdAt: -1 })
+            .limit(limit)
+            .populate(populate)
+            .lean()
+            .exec(),
+    ]);
+    const decided = pending.length < limit
+        ? await LeaveRequest.find({ ...filter, status: { $ne: 'pending' } })
+            .sort({ updatedAt: -1 })
+            .limit(limit - pending.length)
+            .populate(populate)
+            .lean()
+            .exec()
+        : [];
+    const items = [...pending, ...decided].map((l) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const emp = l.employeeId;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const lt = l.leaveTypeId;
+        return {
+            _id: String(l._id),
+            employee: emp && typeof emp === 'object'
+                ? {
+                    _id: String(emp._id),
+                    firstName: emp.firstName,
+                    lastName: emp.lastName,
+                    employeeId: emp.employeeId,
+                    avatar: emp.profileImage,
+                }
+                : undefined,
+            leaveType: lt && typeof lt === 'object' ? { name: lt.name, code: lt.code, color: lt.color } : undefined,
+            startDate: l.startDate,
+            endDate: l.endDate,
+            days: l.days,
+            isHalfDay: l.isHalfDay,
+            status: l.status,
+            reason: l.reason,
+            // `appliedAt` is set on create; very old rows only have `createdAt`.
+            appliedAt: l.appliedAt ?? l.createdAt,
+            // When it was approved / rejected / cancelled, for decided requests.
+            decidedAt: l.status === 'pending' ? undefined : (l.approvedAt ?? l.updatedAt),
+        };
+    });
+    res.json({ success: true, data: { pendingCount, items } });
 }
 /* ─────────── Recent activity (from audit log) ─────────── */
 export async function recentActivity(_req, res) {

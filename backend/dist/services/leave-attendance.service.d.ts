@@ -83,7 +83,7 @@ interface BalanceKey {
 type ChargeableRequest = Pick<ILeaveRequest, 'employeeId' | 'leaveTypeId' | 'startDate' | 'days'>;
 /**
  * Make sure the balance row exists, allocating the type's annual quota the
- * first time it is used — pro-rated to when the employee joined (the same
+ * first time it is used — pro-rated from the end of probation (the same
  * `proRataAllocation` opening the year uses) — so HR need not bulk-allocate
  * before anyone applies. An existing row is never touched.
  */

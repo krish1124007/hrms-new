@@ -11,15 +11,22 @@ export function addBusinessMonths(date, months) {
     target.setUTCDate(Math.min(day.getUTCDate(), lastOfTarget));
     return target;
 }
-export function isOnProbation(employee, today = new Date()) {
-    const day = startOfBusinessDay(today).getTime();
-    const after = (d) => startOfBusinessDay(d).getTime() > day;
+/**
+ * The business day probation ends on (the first day the employee is
+ * confirmed), by the same precedence as {@link isOnProbation}; null when none
+ * of the three dates is known.
+ */
+export function probationEndOf(employee) {
     if (employee.probationEndDate)
-        return after(employee.probationEndDate);
+        return startOfBusinessDay(employee.probationEndDate);
     if (employee.confirmationDate)
-        return after(employee.confirmationDate);
+        return startOfBusinessDay(employee.confirmationDate);
     if (!employee.joiningDate)
-        return false;
-    return addBusinessMonths(employee.joiningDate, DEFAULT_PROBATION_MONTHS).getTime() > day;
+        return null;
+    return addBusinessMonths(employee.joiningDate, DEFAULT_PROBATION_MONTHS);
+}
+export function isOnProbation(employee, today = new Date()) {
+    const end = probationEndOf(employee);
+    return end !== null && end.getTime() > startOfBusinessDay(today).getTime();
 }
 //# sourceMappingURL=probation.js.map
