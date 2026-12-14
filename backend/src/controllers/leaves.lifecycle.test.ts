@@ -282,34 +282,41 @@ describe('leave type rules', () => {
     expect(ok.status).toBe(201);
   });
 
-  it('probationAllowed: false for an employee whose confirmation date is in the future → 400', async () => {
-    const type = await leaveType({ probationAllowed: false });
+  it('during probation every paid type is refused, whatever probationAllowed says → 400 PROBATION_UNPAID_ONLY', async () => {
     await Employee.updateOne({ _id: emp.employee._id }, { $set: { confirmationDate: new Date('2026-12-01') } });
+    const closed = await leaveType({ probationAllowed: false });
+    const open = await leaveType({ code: 'SL', name: 'Sick Leave', probationAllowed: true });
 
-    const res = await apply(emp, { leaveTypeId: String(type._id), startDate: '2026-10-19', endDate: '2026-10-19' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.message).toMatch(/probation/i);
-
-    const allowed = await leaveType({ code: 'SL', name: 'Sick Leave', probationAllowed: true });
-    const ok = await apply(emp, { leaveTypeId: String(allowed._id), startDate: '2026-10-19', endDate: '2026-10-19' });
-    expect(ok.status).toBe(201);
+    for (const type of [closed, open]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await apply(emp, { leaveTypeId: String(type._id), startDate: '2026-10-19', endDate: '2026-10-19' });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('PROBATION_UNPAID_ONLY');
+      expect(res.body.error.message).toMatch(/On probation until 1 Dec 2026/);
+      expect(res.body.error.message).toMatch(/Unpaid Leave/);
+    }
   });
 
-  it('a type that does not say (model default, or created through the API) is open to probationers', async () => {
-    await Employee.updateOne({ _id: emp.employee._id }, { $set: { confirmationDate: new Date('2026-12-01') } });
+  it('is judged on the first day of the leave: paid leave starting on the day probation ends is allowed', async () => {
+    await Employee.updateOne({ _id: emp.employee._id }, { $set: { confirmationDate: new Date('2026-10-19') } });
+    const type = await leaveType();
+
+    const before = await apply(emp, { leaveTypeId: String(type._id), startDate: '2026-10-16', endDate: '2026-10-16' });
+    const onTheDay = await apply(emp, { leaveTypeId: String(type._id), startDate: '2026-10-19', endDate: '2026-10-19' });
+
+    expect(before.status).toBe(400);
+    expect(onTheDay.status).toBe(201);
+  });
+
+  it('leave types still default to probationAllowed: true (kept for old clients; the probation rule overrides it)', async () => {
     const byModel = await leaveType();
     const viaApi = await request(app)
       .post('/api/v1/leaves/types')
       .set(auth(hr.token))
       .send({ name: 'Sick Leave', code: 'SL', daysAllowed: 6 });
     expect(viaApi.status).toBe(201);
-
     expect(byModel.probationAllowed).toBe(true);
     expect(viaApi.body.data.probationAllowed).toBe(true);
-    const first = await apply(emp, { leaveTypeId: String(byModel._id), startDate: '2026-10-19', endDate: '2026-10-19' });
-    const second = await apply(emp, { leaveTypeId: String(viaApi.body.data._id), startDate: '2026-10-20', endDate: '2026-10-20' });
-    expect(first.status).toBe(201);
-    expect(second.status).toBe(201);
   });
 
   it('an unpaid leave type is exempt from the probation rule, even with probationAllowed: false', async () => {

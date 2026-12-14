@@ -1404,3 +1404,40 @@ database.
 3. Bump the version (`package.json`, `app.json`, `versionCode`/`versionName`), check `npm run
    type-check` and `npx jest`, build with the release keystore, try it on a phone (including airplane
    mode: check in and out offline, then reconnect).
+
+---
+
+## December 2026 — reports, probation leave rule, people & access
+
+Employee-wise attendance report, expense filters / reports / Excel export, leave request time on the
+dashboard, the People & access page, and the probation leave rule. No migrations and no new settings;
+the committed bundles carry the code.
+
+### A. Deploy
+
+```bash
+cd /var/www/hrms-new && git rev-parse --short HEAD   # note it for rollback
+git pull --ff-only
+pm2 restart backend
+curl -s https://hrms.ddipl.org/api/v1/health
+```
+
+### B. Probation leave rule — once, after the deploy, with HR's go-ahead
+
+The code applies the rule to everything it allocates from now on, and refuses paid leave that starts
+during probation. Balances created earlier keep their old figure until this script lowers them
+(never below leave already used; never raised). Always dry-run first and show HR the list:
+
+```bash
+cd /var/www/hrms-new/backend
+node dist/scripts/apply-probation-leave-rule.js --year=2026            # dry run: prints every change
+node dist/scripts/apply-probation-leave-rule.js --year=2026 --apply    # writes
+```
+
+It also lists pending paid requests that start during probation; HR rejects those and the employee
+re-applies as Unpaid Leave. Re-running is harmless.
+
+### C. Rollback
+
+`git checkout <noted commit> && pm2 restart backend`. Balances lowered by the script stay lowered;
+HR can top any of them up from Leave → Balances (adjust).

@@ -220,18 +220,31 @@ describe('new joiners', () => {
     ...extra,
   });
 
-  it('an employee created via POST /employees on 1 Oct 2026 gets a pro-rated 2026 balance', async () => {
+  it('an employee created via POST /employees who joined 1 Apr 2026 gets 2026 pro-rated from the end of probation (Oct)', async () => {
     const admin = await actor('admin');
     const cl = await leaveType({ daysAllowed: 12 });
     await leaveType({ name: 'Leave Without Pay', code: 'LWP', daysAllowed: 0, paidLeave: false });
 
-    const res = await request(app).post('/api/v1/employees').set(auth(admin.token)).send(employeeBody());
+    const res = await request(app)
+      .post('/api/v1/employees')
+      .set(auth(admin.token))
+      .send(employeeBody({ joiningDate: '2026-04-01' }));
 
     expect(res.status).toBe(201);
     const balances = await LeaveBalance.find({ employeeId: res.body.data._id }).lean();
     expect(balances).toHaveLength(1);
     expect(balances[0]).toMatchObject({ year: 2026, allocated: 3 });
     expect(String(balances[0]!.leaveTypeId)).toBe(String(cl._id));
+  });
+
+  it('an employee who joins on 1 Oct 2026 gets no 2026 paid balance: probation runs into 2027', async () => {
+    const admin = await actor('admin');
+    await leaveType({ daysAllowed: 12 });
+
+    const res = await request(app).post('/api/v1/employees').set(auth(admin.token)).send(employeeBody());
+
+    expect(res.status).toBe(201);
+    expect(await LeaveBalance.countDocuments({ employeeId: res.body.data._id, year: 2026 })).toBe(0);
   });
 
   it('an employee who joined in an earlier year gets the full allowance', async () => {
@@ -271,7 +284,7 @@ describe('new joiners', () => {
       .set(auth(admin.token))
       .send({
         employees: [
-          { firstName: 'Imp', lastName: 'One', email: 'imp.one@test.local', joiningDate: '2026-07-15' },
+          { firstName: 'Imp', lastName: 'One', email: 'imp.one@test.local', joiningDate: '2026-01-15' },
           { firstName: 'Imp', lastName: 'Two', email: 'imp.two@test.local', joiningDate: '2024-02-01' },
         ],
       });
@@ -284,8 +297,9 @@ describe('new joiners', () => {
     expect((await LeaveBalance.findOne({ employeeId: two!._id, leaveTypeId: cl._id, year: 2026 }).lean())?.allocated).toBe(12);
   });
 
-  it('a mid-year joiner who applies before HR opened the year gets the pro-rated figure', async () => {
-    const joiner = await actor('employee', { joiningDate: new Date('2026-07-15') });
+  it('a joiner who applies after probation, before HR opened the year, gets the pro-rated figure', async () => {
+    // Joined 15 Jan, probation to 15 Jul: 12 × 6/12 = 6.
+    const joiner = await actor('employee', { joiningDate: new Date('2026-01-15') });
     const cl = await leaveType({ daysAllowed: 12 });
 
     const res = await request(app)
@@ -299,7 +313,8 @@ describe('new joiners', () => {
   });
 
   it('applying still says "contact HR" when the allocation comes to nothing', async () => {
-    const joiner = await actor('employee', { joiningDate: new Date('2026-12-01') });
+    // Probation ended 1 Dec: a 1-day type pro-rates to 1 × 1/12 → 0.
+    const joiner = await actor('employee', { joiningDate: new Date('2026-06-01') });
     const floater = await leaveType({ name: 'Floater', code: 'FL', daysAllowed: 1 });
     const manual = await leaveType({ name: 'Manual Leave', code: 'ML', daysAllowed: 0 });
 
@@ -344,5 +359,39 @@ describe('POST /leaves/balances/reset', () => {
     // Another year is untouched.
     const other = await LeaveBalance.findOne({ employeeId: emp.employee._id, year: 2025 }).lean();
     expect(other).toMatchObject({ allocated: 12, used: 9 });
+  });
+});
+
+describe('paid balances are locked during probation', () => {
+  it('GET /leaves/balances/my marks paid types lockedUntil the end of probation, unpaid types not', async () => {
+    // Today is 1 Oct 2026; joined 10 Jun → probation to 10 Dec.
+    const joiner = await actor('employee', { joiningDate: new Date('2026-06-10') });
+    const pl = await leaveType({ name: 'Paid Leave', code: 'PL', daysAllowed: 24 });
+    const lwp = await leaveType({ name: 'Leave Without Pay', code: 'LWP', daysAllowed: 0, paidLeave: false });
+
+    const res = await request(app).get('/api/v1/leaves/balances/my?year=2026').set(auth(joiner.token));
+
+    expect(res.status).toBe(200);
+    const rowOf = (type: ILeaveType) =>
+      res.body.data.find((b: { leaveTypeId: { _id: string } }) => String(b.leaveTypeId._id) === String(type._id));
+    expect(new Date(rowOf(pl).lockedUntil).toISOString()).toBe('2026-12-10T00:00:00.000Z');
+    expect(rowOf(lwp).lockedUntil).toBeUndefined();
+  });
+
+  it('GET /leaves/balances (HR) marks the rows of employees on probation, not of confirmed ones', async () => {
+    const hr = await actor('hr_manager');
+    const joiner = await actor('employee', { joiningDate: new Date('2026-06-10') });
+    const veteran = await actor('employee', { joiningDate: new Date('2024-01-10') });
+    const pl = await leaveType({ name: 'Paid Leave', code: 'PL', daysAllowed: 24 });
+    await LeaveBalance.create({ employeeId: joiner.employee._id, leaveTypeId: pl._id, year: 2026, allocated: 2 });
+    await LeaveBalance.create({ employeeId: veteran.employee._id, leaveTypeId: pl._id, year: 2026, allocated: 24 });
+
+    const res = await request(app).get('/api/v1/leaves/balances?year=2026').set(auth(hr.token));
+
+    expect(res.status).toBe(200);
+    const rowFor = (who: Actor) =>
+      res.body.data.find((b: { employeeId: { _id: string } }) => String(b.employeeId._id) === String(who.employee._id));
+    expect(new Date(rowFor(joiner).lockedUntil).toISOString()).toBe('2026-12-10T00:00:00.000Z');
+    expect(rowFor(veteran).lockedUntil).toBeUndefined();
   });
 });

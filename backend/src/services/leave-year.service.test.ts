@@ -137,13 +137,43 @@ describe('allocateForEmployee', () => {
     expect(await LeaveBalance.countDocuments({ employeeId: emp._id })).toBe(1);
   });
 
-  it('pro-rates a mid-year joiner', async () => {
-    const emp = await makeEmployee({ joiningDate: new Date('2026-07-15') });
+  it('pro-rates from the end of probation, six months after joining', async () => {
+    // Joined 15 Jan 2026 → probation to 15 Jul → Jul–Dec: 12 × 6/12 = 6.
+    const emp = await makeEmployee({ joiningDate: new Date('2026-01-15') });
     const cl = await makeType({ daysAllowed: 12 });
 
     await allocateForEmployee(emp, 2026);
 
     expect((await balanceOf(emp, cl, 2026))?.allocated).toBe(6);
+  });
+
+  it('joined 10 June with 24 days a year: probation to 10 Dec → 2 days that year, the full 24 the next', async () => {
+    const emp = await makeEmployee({ joiningDate: new Date('2026-06-10') });
+    const pl = await makeType({ daysAllowed: 24 });
+
+    await allocateForEmployee(emp, 2026);
+    await allocateForEmployee(emp, 2027);
+
+    expect((await balanceOf(emp, pl, 2026))?.allocated).toBe(2);
+    expect((await balanceOf(emp, pl, 2027))?.allocated).toBe(24);
+  });
+
+  it('allocates nothing for a year that ends before probation does', async () => {
+    const emp = await makeEmployee({ joiningDate: new Date('2026-07-15') });
+    const cl = await makeType({ daysAllowed: 12 });
+
+    expect(await allocateForEmployee(emp, 2026)).toBe(0);
+    expect(await balanceOf(emp, cl, 2026)).toBeNull();
+  });
+
+  it("follows HR's probation end date when one is set", async () => {
+    // Joined January, but HR extended probation to 1 Oct: Oct–Dec → 12 × 3/12 = 3.
+    const emp = await makeEmployee({ joiningDate: new Date('2026-01-05'), probationEndDate: new Date('2026-10-01') });
+    const cl = await makeType({ daysAllowed: 12 });
+
+    await allocateForEmployee(emp, 2026);
+
+    expect((await balanceOf(emp, cl, 2026))?.allocated).toBe(3);
   });
 
   it('never overwrites an existing balance (HR may have set it by hand)', async () => {
@@ -247,19 +277,20 @@ describe('openLeaveYear', () => {
       expect(await balanceOf(alice, el, 2027)).toMatchObject({ allocated: 15, carried: 5 });
     });
 
-    it('carries the pro-rated unused allocation for someone who joined during the previous year', async () => {
+    it('carries the pro-rated unused allocation for someone whose probation ended during the previous year', async () => {
       const { el } = await company();
-      // October 2026: 15 × 3/12 = 3.75 → 4 days allocated for 2026, all unused.
-      const joiner = await makeEmployee({ joiningDate: new Date('2026-10-01') });
+      // Joined April 2026, probation to October: 15 × 3/12 = 3.75 → 4 days allocated for 2026, all unused.
+      const joiner = await makeEmployee({ joiningDate: new Date('2026-04-01') });
 
       await openLeaveYear(2027);
 
       expect((await balanceOf(joiner, el, 2027))?.carried).toBe(4);
     });
 
-    it('carries nothing for someone who joined after the previous year', async () => {
+    it('carries nothing for someone whose probation ended after the previous year', async () => {
       const { el } = await company();
-      const joiner = await makeEmployee({ joiningDate: new Date('2027-02-01') });
+      // Joined August 2026, probation to February 2027: nothing in 2026, 15 × 11/12 → 14 in 2027.
+      const joiner = await makeEmployee({ joiningDate: new Date('2026-08-01') });
 
       await openLeaveYear(2027);
 
@@ -282,12 +313,12 @@ describe('openLeaveYear', () => {
         expect((await balanceOf(alice, el, 2027))?.carried).toBe(2);
       });
 
-      it('uses the later of joining and creation: a joiner after the type was created is pro-rated from joining', async () => {
+      it('uses the later of probation end and creation: probation ending after the type was created is pro-rated from then', async () => {
         const { el } = await company();
         await LeaveType.updateOne({ _id: el._id }, { $set: { daysAllowed: 12 } });
         await createdOn(el, '2026-03-01T00:00:00.000Z');
-        // Joined December 2026, after the type existed: 1/12 of 12 = 1 day.
-        const joiner = await makeEmployee({ joiningDate: new Date('2026-12-10') });
+        // Joined June 2026, probation to December, after the type existed: 1/12 of 12 = 1 day.
+        const joiner = await makeEmployee({ joiningDate: new Date('2026-06-10') });
 
         await openLeaveYear(2027);
 
@@ -423,9 +454,10 @@ describe('openLeaveYear', () => {
     for (const emp of left) expect(await LeaveBalance.countDocuments({ employeeId: emp._id })).toBe(0);
   });
 
-  it('pro-rates an employee who joins during the year being opened', async () => {
+  it('pro-rates an employee whose probation ends during the year being opened', async () => {
     const { cl } = await company();
-    const joiner = await makeEmployee({ joiningDate: new Date('2027-04-01') });
+    // Joined October 2026, probation to April 2027: 12 × 9/12 = 9.
+    const joiner = await makeEmployee({ joiningDate: new Date('2026-10-01') });
 
     await openLeaveYear(2027);
 

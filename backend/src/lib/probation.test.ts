@@ -71,3 +71,21 @@ describe(`isOnProbation — else joiningDate + 6 months`, () => {
     expect(isOnProbation({ joiningDate: d('2026-04-14T18:30:00.000Z') }, TODAY)).toBe(true);
   });
 });
+
+describe('probationEndOf', () => {
+  it('is joining + six months by default, else the confirmation date, else HR\'s probation end date', async () => {
+    const { probationEndOf } = await import('./probation.js');
+    expect(probationEndOf({ joiningDate: new Date('2026-06-10') })?.toISOString()).toBe('2026-12-10T00:00:00.000Z');
+    expect(
+      probationEndOf({ joiningDate: new Date('2026-06-10'), confirmationDate: new Date('2026-11-01') })?.toISOString(),
+    ).toBe('2026-11-01T00:00:00.000Z');
+    expect(
+      probationEndOf({
+        joiningDate: new Date('2026-06-10'),
+        confirmationDate: new Date('2026-11-01'),
+        probationEndDate: new Date('2027-01-05'),
+      })?.toISOString(),
+    ).toBe('2027-01-05T00:00:00.000Z');
+    expect(probationEndOf({})).toBeNull();
+  });
+});

@@ -41,7 +41,7 @@ import {
   startOfBusinessDay,
 } from '../lib/business-day.js';
 import { AppError } from '../lib/errors.js';
-import { isDuplicateKey, proRataAllocation } from '../lib/leave-allocation.js';
+import { isDuplicateKey, paidLeaveFrom, proRataAllocation } from '../lib/leave-allocation.js';
 import { logger } from '../config/logger.js';
 import { getWeekOffRule } from './week-off.service.js';
 
@@ -257,7 +257,7 @@ const field = (name: string) => ({ $ifNull: [`$${name}`, 0] });
 
 /**
  * Make sure the balance row exists, allocating the type's annual quota the
- * first time it is used — pro-rated to when the employee joined (the same
+ * first time it is used — pro-rated from the end of probation (the same
  * `proRataAllocation` opening the year uses) — so HR need not bulk-allocate
  * before anyone applies. An existing row is never touched.
  */
@@ -267,14 +267,14 @@ export async function ensureLeaveBalance(
 ): Promise<void> {
   if (await LeaveBalance.exists(key)) return;
   const employee = await Employee.findById(key.employeeId)
-    .select('joiningDate')
+    .select('joiningDate probationEndDate confirmationDate')
     .setOptions({ withDeleted: true })
-    .lean<{ joiningDate?: Date }>()
+    .lean<{ joiningDate?: Date; probationEndDate?: Date; confirmationDate?: Date }>()
     .exec();
   const daysAllowed = leaveType?.daysAllowed ?? 0;
-  const allocated = employee?.joiningDate
-    ? proRataAllocation(daysAllowed, employee.joiningDate, key.year)
-    : daysAllowed;
+  // Pro-rated from the end of probation, like opening the year.
+  const from = employee ? paidLeaveFrom(employee) : null;
+  const allocated = from ? proRataAllocation(daysAllowed, from, key.year) : daysAllowed;
   try {
     await LeaveBalance.updateOne(key, { $setOnInsert: { allocated } }, { upsert: true }).exec();
   } catch (err) {
