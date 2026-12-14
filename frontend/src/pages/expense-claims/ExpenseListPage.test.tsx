@@ -12,7 +12,41 @@ vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 
 vi.mock('@/lib/expense-claims.api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/expense-claims.api')>();
-  return { ...actual, expenseClaimsApi: { ...actual.expenseClaimsApi, list: vi.fn() } };
+  return {
+    ...actual,
+    expenseClaimsApi: { ...actual.expenseClaimsApi, list: vi.fn() },
+    expenseCategoriesApi: {
+      ...actual.expenseCategoriesApi,
+      list: vi.fn(async () => ({
+        success: true,
+        data: [{ _id: 'cat-fuel', name: 'Fuel', code: 'FUEL', requiresReceipt: true, isActive: true }],
+        pagination: { page: 1, limit: 100, total: 1, pages: 1 },
+      })),
+    },
+  };
+});
+
+// The filter panel's employee and department lists.
+vi.mock('@/hooks/use-employee-picker', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-employee-picker')>();
+  return {
+    ...actual,
+    useActiveEmployees: () => ({
+      data: [
+        { _id: 'e1', firstName: 'Ravi', lastName: 'Kumar', employeeId: 'EMP-1', status: 'active', department: { _id: 'd-sales', name: 'Sales', code: 'SAL' } },
+        { _id: 'e2', firstName: 'Old', lastName: 'Timer', employeeId: 'EMP-2', status: 'resigned', department: { _id: 'd-ops', name: 'Ops', code: 'OPS' } },
+      ],
+    }),
+  };
+});
+vi.mock('@/hooks/use-systemcore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-systemcore')>();
+  return {
+    ...actual,
+    useDepartments: () => ({
+      data: { data: [{ _id: 'd-sales', name: 'Sales', code: 'SAL' }, { _id: 'd-ops', name: 'Ops', code: 'OPS' }] },
+    }),
+  };
 });
 
 const list = vi.mocked(expenseClaimsApi.list);
@@ -158,5 +192,71 @@ describe('ExpenseListPage — travel allowance', () => {
     await userEvent.click(screen.getByRole('button', { name: /details/i }));
     expect(await screen.findByText('Expense claim')).toBeInTheDocument();
     expect(screen.queryByTestId('travel-breakdown')).not.toBeInTheDocument();
+  });
+});
+
+describe('ExpenseListPage — filters and totals', () => {
+  const page = (summary?: object) =>
+    ({
+      success: true,
+      data: [{ ...base, category: { _id: 'cat-food', name: 'Food', code: 'FOOD' } }],
+      pagination: { page: 1, limit: 25, total: 1, pages: 1 },
+      summary,
+    }) as never;
+  const lastParams = (): Record<string, unknown> => list.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+  it('shows the employee code under the name and the totals of the filtered set', async () => {
+    list.mockResolvedValue(
+      page({ count: 42, totalAmount: 12500, approvedAmount: 8000, reimbursedAmount: 3000, pendingAmount: 4500, rejectedAmount: 0 }),
+    );
+    renderPage();
+    await screen.findByText('Food');
+    expect(screen.getByText('EMP-1')).toBeInTheDocument();
+    const summary = screen.getByTestId('expense-summary');
+    expect(within(summary).getByText('Claims')).toBeInTheDocument();
+    expect(within(summary).getByText('Total claimed')).toBeInTheDocument();
+  });
+
+  it('sends every filter to the API and goes back to page 1 when one changes', async () => {
+    list.mockResolvedValue({ ...(page() as object), pagination: { page: 1, limit: 25, total: 60, pages: 3 } } as never);
+    renderPage();
+    await screen.findByText('Food');
+
+    await userEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(lastParams()).toMatchObject({ page: 2 });
+
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'approved');
+    expect(lastParams()).toMatchObject({ page: 1, status: 'approved' });
+
+    await userEvent.selectOptions(screen.getByLabelText('Department'), 'd-sales');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Employee' }), 'e1');
+    await userEvent.selectOptions(await screen.findByLabelText('Category'), 'cat-fuel');
+    await userEvent.type(screen.getByLabelText('From'), '2026-03-01');
+    await userEvent.type(screen.getByLabelText('To'), '2026-03-31');
+    expect(lastParams()).toMatchObject({
+      page: 1,
+      status: 'approved',
+      department: 'd-sales',
+      employeeId: 'e1',
+      category: 'cat-fuel',
+      from: '2026-03-01',
+      to: '2026-03-31',
+    });
+
+    // Clear all goes back to the unfiltered first page (already cached, so no new call).
+    await userEvent.click(screen.getByRole('button', { name: /clear all/i }));
+    expect(screen.getByLabelText('Status')).toHaveValue('');
+    expect(screen.getByLabelText('Department')).toHaveValue('');
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: /clear all/i })).not.toBeInTheDocument();
+    expect(list.mock.calls.some(([p]) => JSON.stringify(p) === JSON.stringify({ page: 1, limit: 25 }))).toBe(true);
+  });
+
+  it('former employees stay selectable, in their own group', async () => {
+    list.mockResolvedValue(page());
+    renderPage();
+    await screen.findByText('Food');
+    const select = screen.getByRole('combobox', { name: 'Employee' });
+    expect(within(select).getByRole('group', { name: 'Former employees' })).toHaveTextContent('Old Timer');
   });
 });

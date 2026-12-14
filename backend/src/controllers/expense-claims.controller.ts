@@ -14,12 +14,12 @@ import {
   reportingManagerUserId,
 } from '../services/notification.service.js';
 import { getUserId } from '../lib/async-context.js';
+import { atBusinessTime, BUSINESS_TZ, DAY_MS, startOfBusinessDay } from '../lib/business-day.js';
 import { assertNotSelfApproval, currentEmployeeId } from '../lib/access.js';
 import {
   assertCanDecide,
   assertOwnOrCanDecide,
   isApprover,
-  scopeFilter,
   scopeFilterFor,
 } from '../lib/approvals.js';
 
@@ -175,16 +175,126 @@ export const updateClaimSchema = createClaimSchema
   .partial()
   .omit({ employeeId: true });
 
+/** A blank query value (`?status=`) is no filter, not a validation error. */
+const blankQuery = (v: unknown): unknown => (v === '' ? undefined : v);
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A `from` / `to` query date, normalised to the IST calendar day it names
+ * (`YYYY-MM-DD`). The pages send `YYYY-MM-DD`; any other date the old
+ * `z.coerce.date()` accepted (a full ISO instant) still works and stands for
+ * the IST day it falls on.
+ */
+const dayQuery = z.preprocess(
+  (v) => {
+    if (v === '' || v === undefined) return undefined;
+    if (typeof v === 'string' && YMD.test(v)) return v;
+    const d = new Date(v as string);
+    return Number.isNaN(d.getTime()) ? v : startOfBusinessDay(d).toISOString().slice(0, 10);
+  },
+  z
+    .string()
+    .regex(YMD, 'Use YYYY-MM-DD')
+    .refine((s) => {
+      const d = new Date(`${s}T00:00:00Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+    }, 'Not a calendar date')
+    .optional(),
+);
+
+const claimStatus = z.enum(['draft', 'pending', 'approved', 'rejected', 'reimbursed']);
+
+/** The filters shared by the claim list and the reports. */
+const claimFilterFields = {
+  status: z.preprocess(blankQuery, claimStatus.optional()),
+  employeeId: z.preprocess(blankQuery, objectId.optional()),
+  /** Claims of the employees in this department (within the caller's scope). */
+  department: z.preprocess(blankQuery, objectId.optional()),
+  category: z.preprocess(blankQuery, objectId.optional()),
+  /** First IST day, inclusive. */
+  from: dayQuery,
+  /** Last IST day, inclusive — the whole day. */
+  to: dayQuery,
+};
+
 export const claimQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
-  status: z.enum(['draft', 'pending', 'approved', 'rejected', 'reimbursed']).optional(),
-  employeeId: objectId.optional(),
-  category: z.string().optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
+  ...claimFilterFields,
   sort: z.string().optional(),
 });
+
+type ClaimFilterQuery = {
+  status?: string;
+  employeeId?: string;
+  department?: string;
+  category?: string;
+  from?: string;
+  to?: string;
+};
+
+/**
+ * `[from, to)` instants of the IST days `from` … `to` (both inclusive).
+ * Claim dates are day labels — normally UTC midnight of the calendar date
+ * (what `YYYY-MM-DD` coerces to, and what travel claims store), which is
+ * 05:30 IST on that date. Bounding by the IST day rather than `$lte` the UTC
+ * midnight of `to` takes in the whole last day whatever time a date carries,
+ * and matches the day the pages show (`formatDate` renders in IST).
+ */
+function istDayRange(from?: string, to?: string): Record<string, Date> | undefined {
+  if (!from && !to) return undefined;
+  const range: Record<string, Date> = {};
+  if (from) range.$gte = atBusinessTime(new Date(`${from}T00:00:00Z`), '00:00');
+  if (to) range.$lt = atBusinessTime(new Date(new Date(`${to}T00:00:00Z`).getTime() + DAY_MS), '00:00');
+  return range;
+}
+
+/**
+ * The claims a list or report covers: the caller's scope (HR everybody, a
+ * manager their direct reports and themselves, anyone else their own),
+ * narrowed by the query. Zero-amount "no expense today" markers are never
+ * claims. A department only narrows the scope — its employee ids are ANDed
+ * with the scope's, never in place of them.
+ */
+async function claimFilter(req: Request, q: ClaimFilterQuery): Promise<Record<string, unknown>> {
+  const filter: Record<string, unknown> = {
+    amount: { $gt: 0 },
+    ...(await scopeFilterFor(req, 'expenses', q.employeeId)),
+  };
+  if (q.status) filter.status = q.status;
+  if (q.category) filter.category = new Types.ObjectId(q.category);
+  const date = istDayRange(q.from, q.to);
+  if (date) filter.date = date;
+  if (q.department) {
+    // `distinct` skips the soft-delete hook, so a removed employee's past
+    // claims still count under their department.
+    const ids = await Employee.distinct('_id', { department: new Types.ObjectId(q.department) }).exec();
+    filter.$and = [{ employeeId: { $in: ids } }];
+  }
+  return filter;
+}
+
+/** The amount an approved / reimbursed claim pays: payroll pays `acceptedAmount ?? amount`. */
+const PAID_AMOUNT = { $ifNull: ['$acceptedAmount', '$amount'] };
+const amountWhen = (statuses: string[], amount: unknown = '$amount') => ({
+  $sum: { $cond: [{ $in: ['$status', statuses] }, amount, 0] },
+});
+
+/**
+ * Money columns of a `$group` over claims: how many, the amount claimed, the
+ * amount approved (approved + reimbursed, as accepted), of which reimbursed,
+ * and the amounts still pending and rejected.
+ */
+const MONEY_COLUMNS = {
+  n: { $sum: 1 },
+  claimed: { $sum: '$amount' },
+  approved: amountWhen(['approved', 'reimbursed'], PAID_AMOUNT),
+  reimbursed: amountWhen(['reimbursed'], PAID_AMOUNT),
+  pending: amountWhen(['pending']),
+  rejected: amountWhen(['rejected']),
+};
+const MONEY_FIELDS = { n: 1, claimed: 1, approved: 1, reimbursed: 1, pending: 1, rejected: 1 };
 
 /** 400 `INVALID_VISIT` unless `visitId` is one of `employeeId`'s visits. */
 async function assertOwnVisit(visitId: string, employeeId: unknown): Promise<void> {
@@ -211,42 +321,71 @@ export const reimburseClaimSchema = z.object({
 export async function listClaims(req: Request, res: Response): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const q = req.query as any;
-  // HR sees every employee's claims; a manager their direct reports' and their own;
-  // everyone else only their own. (No employee record matches nothing.)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const filter: Record<string, any> = {
-    amount: { $gt: 0 },
-    ...(await scopeFilterFor(req, 'expenses', q.employeeId)),
-  };
-  if (q.status) filter.status = q.status;
-  if (q.category) filter.category = new Types.ObjectId(q.category);
-  if (q.from || q.to) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const range: Record<string, any> = {};
-    if (q.from) range.$gte = q.from;
-    if (q.to) range.$lte = q.to;
-    filter.date = range;
-  }
-  const result = await ExpenseClaim.paginate(filter, {
-    page: q.page,
-    limit: q.limit,
-    sort: q.sort ?? '-date',
-    populate: [
-      { path: 'employeeId', select: 'firstName lastName employeeId' },
-      { path: 'category', select: 'name code' },
-      { path: 'approvedBy', select: 'firstName lastName email' },
-    ],
+  const filter = await claimFilter(req, q);
+  const [result, totals] = await Promise.all([
+    ExpenseClaim.paginate(filter, {
+      page: q.page,
+      limit: q.limit,
+      sort: q.sort ?? '-date',
+      populate: [
+        // The department name rides along for the table and the export.
+        {
+          path: 'employeeId',
+          select: 'firstName lastName employeeId department',
+          populate: { path: 'department', select: 'name' },
+        },
+        { path: 'category', select: 'name code' },
+        { path: 'approvedBy', select: 'firstName lastName email' },
+      ],
+    }),
+    // Totals of the whole filtered set, not just this page. Aggregations skip
+    // the soft-delete query hook, hence `isDeleted`.
+    ExpenseClaim.aggregate([
+      { $match: { ...filter, isDeleted: { $ne: true } } },
+      { $group: { _id: null, ...MONEY_COLUMNS } },
+    ]),
+  ]);
+  const t = totals[0];
+  res.json({
+    success: true,
+    data: result.data,
+    pagination: result.pagination,
+    summary: {
+      count: t?.n ?? 0,
+      totalAmount: t?.claimed ?? 0,
+      approvedAmount: t?.approved ?? 0,
+      reimbursedAmount: t?.reimbursed ?? 0,
+      pendingAmount: t?.pending ?? 0,
+      rejectedAmount: t?.rejected ?? 0,
+    },
   });
-  res.json({ success: true, data: result.data, pagination: result.pagination });
 }
+
+/** `GET /requests/my`: the caller's own claims, optionally by status, category and IST day range. */
+export const myClaimQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  // The paginate plugin caps a page at 100; a larger ask is clamped, not refused
+  // (the mobile app pages through this list).
+  limit: z.coerce.number().int().positive().default(20),
+  status: claimFilterFields.status,
+  category: claimFilterFields.category,
+  from: dayQuery,
+  to: dayQuery,
+});
 
 export async function myClaims(req: Request, res: Response): Promise<void> {
   const employee = await getCurrentEmployee();
   if (!employee) throw new NotFoundError('Employee profile not found');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const q = req.query as any;
+  // Only ever the caller's own claims, whatever else the query says.
+  const filter: Record<string, unknown> = { employeeId: employee._id };
+  if (q.status) filter.status = q.status;
+  if (q.category) filter.category = new Types.ObjectId(q.category);
+  const date = istDayRange(q.from, q.to);
+  if (date) filter.date = date;
   const result = await ExpenseClaim.paginate(
-    { employeeId: employee._id },
+    filter,
     {
       page: Number(q.page ?? 1),
       limit: Number(q.limit ?? 20),
@@ -510,51 +649,115 @@ export async function reimburseClaim(req: Request, res: Response): Promise<void>
 
 // ---------- Reports ----------
 
-export async function expenseReports(req: Request, res: Response): Promise<void> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const q = req.query as any;
-  const year = Number(q.year ?? new Date().getFullYear());
-  const start = new Date(`${year}-01-01`);
-  const end = new Date(`${year + 1}-01-01`);
-  // Whose claims the figures cover: everybody for `expenses.approve_all`, a
-  // manager's direct reports and their own otherwise. Aggregations skip the
-  // soft-delete query hook, so deleted claims are excluded here.
-  const scope = { ...(await scopeFilter(req, 'expenses')), isDeleted: { $ne: true } };
-  const inYear = { ...scope, date: { $gte: start, $lt: end } };
-  const settledInYear = { ...inYear, status: { $in: ['approved', 'reimbursed'] } };
+export const reportQuerySchema = z.object({
+  /** A calendar year (IST) — used when neither `from` nor `to` is given. */
+  year: z.preprocess(blankQuery, z.coerce.number().int().min(2000).max(2100).optional()),
+  ...claimFilterFields,
+});
 
-  const [byStatus, byCategory, byMonth, total] = await Promise.all([
-    ExpenseClaim.aggregate([
-      { $match: inYear },
-      { $group: { _id: '$status', n: { $sum: 1 }, amount: { $sum: '$amount' } } },
-    ]),
-    ExpenseClaim.aggregate([
-      { $match: settledInYear },
-      { $group: { _id: '$category', amount: { $sum: '$amount' } } },
-      { $lookup: { from: 'expensecategories', localField: '_id', foreignField: '_id', as: 'cat' } },
-      { $unwind: { path: '$cat', preserveNullAndEmptyArrays: true } },
-      { $project: { categoryId: '$_id', name: '$cat.name', amount: 1, _id: 0 } },
-    ]),
-    ExpenseClaim.aggregate([
-      { $match: settledInYear },
-      { $group: { _id: { $month: '$date' }, amount: { $sum: '$amount' } } },
-      { $project: { month: '$_id', amount: 1, _id: 0 } },
-      { $sort: { month: 1 } },
-    ]),
-    ExpenseClaim.aggregate([
-      { $match: settledInYear },
-      { $group: { _id: null, amount: { $sum: '$amount' } } },
-    ]),
+/** The current IST calendar year. */
+const currentYear = (): number => startOfBusinessDay(new Date()).getUTCFullYear();
+
+/**
+ * Expense analytics over one filtered set of claims: by status, category,
+ * month and employee, with totals. The period is `from`/`to` (IST days, both
+ * inclusive) or, without them, the calendar `year` (default: this year) —
+ * `?year=` alone keeps answering as it always did.
+ *
+ * Drafts are the claimant's scratch space, not claims yet, so they are left
+ * out unless `status=draft` is asked for; zero-amount markers never count.
+ */
+export async function expenseReports(req: Request, res: Response): Promise<void> {
+  const q = req.query as unknown as z.infer<typeof reportQuerySchema>;
+  const byPeriod = !q.from && !q.to;
+  const year = q.year ?? currentYear();
+  const from = byPeriod ? `${year}-01-01` : q.from;
+  const to = byPeriod ? `${year}-12-31` : q.to;
+  // Whose claims the figures cover: everybody for `expenses.approve_all`, a
+  // manager's direct reports and their own otherwise (`?employeeId=` outside
+  // that matches nothing). Aggregations skip the soft-delete query hook, so
+  // deleted claims are excluded here.
+  const match = {
+    ...(await claimFilter(req, { ...q, from, to })),
+    ...(q.status ? {} : { status: { $ne: 'draft' } }),
+    isDeleted: { $ne: true },
+  };
+  // Months on the IST calendar: a date stored at IST midnight is that day, not the one before.
+  const istDate = { date: '$date', timezone: BUSINESS_TZ };
+
+  const [facets] = await ExpenseClaim.aggregate([
+    { $match: match },
+    {
+      $facet: {
+        totals: [{ $group: { _id: null, ...MONEY_COLUMNS } }, { $project: { _id: 0, ...MONEY_FIELDS } }],
+        byStatus: [{ $group: { _id: '$status', n: { $sum: 1 }, amount: { $sum: '$amount' } } }, { $sort: { _id: 1 } }],
+        byCategory: [
+          { $group: { _id: '$category', ...MONEY_COLUMNS } },
+          { $lookup: { from: 'expensecategories', localField: '_id', foreignField: '_id', as: 'cat' } },
+          { $unwind: { path: '$cat', preserveNullAndEmptyArrays: true } },
+          // `amount` is the approved amount, as before.
+          { $project: { _id: 0, categoryId: '$_id', name: '$cat.name', amount: '$approved', ...MONEY_FIELDS } },
+          { $sort: { claimed: -1 } },
+        ],
+        byMonth: [
+          { $group: { _id: { year: { $year: istDate }, month: { $month: istDate } }, ...MONEY_COLUMNS } },
+          { $project: { _id: 0, year: '$_id.year', month: '$_id.month', amount: '$approved', ...MONEY_FIELDS } },
+          { $sort: { year: 1, month: 1 } },
+        ],
+        byEmployee: [
+          { $group: { _id: '$employeeId', ...MONEY_COLUMNS } },
+          {
+            $lookup: {
+              from: 'employees',
+              localField: '_id',
+              foreignField: '_id',
+              as: 'emp',
+              pipeline: [{ $project: { firstName: 1, lastName: 1, employeeId: 1, department: 1, status: 1 } }],
+            },
+          },
+          { $unwind: { path: '$emp', preserveNullAndEmptyArrays: true } },
+          {
+            $lookup: {
+              from: 'departments',
+              localField: 'emp.department',
+              foreignField: '_id',
+              as: 'dept',
+              pipeline: [{ $project: { name: 1 } }],
+            },
+          },
+          { $unwind: { path: '$dept', preserveNullAndEmptyArrays: true } },
+          {
+            $project: {
+              _id: 0,
+              employeeId: '$_id',
+              firstName: '$emp.firstName',
+              lastName: '$emp.lastName',
+              employeeCode: '$emp.employeeId',
+              employeeStatus: '$emp.status',
+              departmentId: '$emp.department',
+              department: '$dept.name',
+              ...MONEY_FIELDS,
+            },
+          },
+          { $sort: { claimed: -1 } },
+        ],
+      },
+    },
   ]);
+  const totals = facets.totals[0] ?? { n: 0, claimed: 0, approved: 0, reimbursed: 0, pending: 0, rejected: 0 };
 
   res.json({
     success: true,
     data: {
-      year,
-      byStatus,
-      byCategory,
-      byMonth,
-      totalApproved: total[0]?.amount ?? 0,
+      year: byPeriod ? year : null,
+      from: from ?? null,
+      to: to ?? null,
+      totals,
+      byStatus: facets.byStatus,
+      byCategory: facets.byCategory,
+      byMonth: facets.byMonth,
+      byEmployee: facets.byEmployee,
+      totalApproved: totals.approved,
     },
   });
 }

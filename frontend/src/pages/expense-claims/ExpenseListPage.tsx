@@ -1,10 +1,23 @@
 import { useState, type ReactElement } from 'react';
-import { Check, X, Wallet, Download, FileText, Eye } from 'lucide-react';
+import {
+  Check,
+  X,
+  Wallet,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Eye,
+  Receipt,
+  IndianRupee,
+  CheckCircle2,
+  Clock,
+  Banknote,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { StatCard } from '@/components/ui/stat-card';
 import { DataTable, Pagination, type DataTableColumn } from '@/components/ui/data-table';
 import {
   Dialog,
@@ -18,6 +31,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RejectionReason } from '@/components/common/RejectionReason';
 import { LinkedVisit, TravelBreakdown } from '@/components/expense-claims/TravelBreakdown';
+import { ExpenseFilterBar } from '@/components/expense-claims/ExpenseFilterBar';
+import {
+  NO_EXPENSE_FILTERS,
+  expenseFilterParams,
+  quickRanges,
+  type ExpenseFilters,
+} from '@/lib/expense-filters';
 import { travelSites } from '@/lib/field-route';
 import {
   useExpenseClaims,
@@ -32,63 +52,13 @@ import {
 } from '@/lib/expense-claims.api';
 import { travelSummary } from '@/lib/field-route';
 import { formatDate, formatDateTime, todayIST } from '@/lib/format';
+import { claimRows, downloadCsv, downloadXlsx, exportFileStem, fetchAllClaims } from '@/lib/expense-export';
+import { apiErrorMessage } from '@/lib/api-error';
 
 const PAGE_SIZE = 25;
 
-function buildCSV(rows: ExpenseClaim[]): string {
-  const headers = [
-    'Employee',
-    'Category',
-    'Date',
-    'Amount',
-    'Currency',
-    'Description',
-    'Payment Method',
-    'Status',
-    'Approved By',
-    'Approved At',
-    'Rejected Reason',
-    'Reimbursed At',
-    'Reimbursement Ref',
-    'Submitted At',
-  ];
-  const lines = rows.map((c) => {
-    const emp = typeof c.employeeId === 'object' ? c.employeeId : null;
-    const cat = typeof c.category === 'object' ? c.category : null;
-    const approver = typeof c.approvedBy === 'object' ? c.approvedBy : null;
-    return [
-      emp ? `${emp.firstName} ${emp.lastName}` : '',
-      cat?.name ?? '',
-      c.date ? formatDate(c.date) : '',
-      c.amount,
-      c.currency,
-      c.description ?? '',
-      c.paymentMethod ?? '',
-      c.status,
-      approver ? `${approver.firstName} ${approver.lastName}` : '',
-      c.approvedAt ? new Date(c.approvedAt).toLocaleString('en-IN') : '',
-      c.rejectedReason ?? '',
-      c.reimbursedAt ? new Date(c.reimbursedAt).toLocaleString('en-IN') : '',
-      c.reimbursementRef ?? '',
-      c.createdAt ? new Date(c.createdAt).toLocaleString('en-IN') : '',
-    ]
-      .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-      .join(',');
-  });
-  return [headers.join(','), ...lines].join('\n');
-}
-
-function downloadCSV(csv: string, filename: string): void {
-  // Prepend a BOM so Excel opens the file in UTF-8 instead of mangling rupee
-  // symbols and accented employee names.
-  const blob = new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const fmtINR = (n: number): string => inr.format(n);
 
 const STATUS_VARIANT: Record<
   ExpenseClaimStatus,
@@ -101,18 +71,29 @@ const STATUS_VARIANT: Record<
   reimbursed: 'default',
 };
 
+/** The department name of a populated claim employee, if any. */
+function departmentOf(c: ExpenseClaim): string | undefined {
+  const emp = typeof c.employeeId === 'object' ? c.employeeId : null;
+  return emp && typeof emp.department === 'object' ? emp.department?.name : undefined;
+}
+
 export default function ExpenseListPage(): ReactElement {
-  const [status, setStatus] = useState<string>('');
+  const [filters, setFilters] = useState<ExpenseFilters>(NO_EXPENSE_FILTERS);
   const [page, setPage] = useState(1);
+  const params = expenseFilterParams(filters);
   // Paged on the server — older claims are a page away, never silently cut off.
-  const { data, isLoading, error, refetch } = useExpenseClaims({
-    page,
-    limit: PAGE_SIZE,
-    status: status || undefined,
-  });
+  // `summary` totals the whole filtered set, not just this page.
+  const { data, isLoading, error, refetch } = useExpenseClaims({ ...params, page, limit: PAGE_SIZE });
+  const summary = data?.summary;
   const approve = useApproveExpenseClaim();
   const reject = useRejectExpenseClaim();
   const reimburse = useReimburseExpenseClaim();
+
+  // A different filter is a different result set — back to its first page.
+  const changeFilters = (next: ExpenseFilters): void => {
+    setFilters(next);
+    setPage(1);
+  };
 
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -133,46 +114,33 @@ export default function ExpenseListPage(): ReactElement {
           : null;
   const [reimbursingId, setReimbursingId] = useState<string | null>(null);
   const [refNo, setRefNo] = useState('');
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'xlsx' | 'csv' | null>(null);
 
-  const handleExport = async (): Promise<void> => {
+  /** Export every claim matching the current filters (all pages), as Excel or CSV. */
+  const handleExport = async (format: 'xlsx' | 'csv'): Promise<void> => {
     if (exporting) return;
-    setExporting(true);
+    setExporting(format);
     try {
-      // Page through every matching claim under the current status filter.
-      // Backend pagination plugin caps each page at 100 rows; 50 pages = 5000
-      // claims is a generous safety stop for an admin export.
-      const PAGE_SIZE = 100;
-      const MAX_PAGES = 50;
-      const allRows: ExpenseClaim[] = [];
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const res = await expenseClaimsApi.list({
-          page,
-          limit: PAGE_SIZE,
-          ...(status ? { status } : {}),
-        });
-        const rows = res?.data ?? [];
-        allRows.push(...rows);
-        if (rows.length < PAGE_SIZE) break;
-      }
-      if (allRows.length === 0) {
+      const { rows, truncated } = await fetchAllClaims(expenseClaimsApi.list, params);
+      if (rows.length === 0) {
         toast.info('No expense claims to export');
         return;
       }
-      const csv = buildCSV(allRows);
-      const stamp = todayIST();
-      const suffix = status ? `-${status}` : '';
-      downloadCSV(csv, `expense-claims${suffix}-${stamp}.csv`);
-      toast.success(
-        `Exported ${allRows.length} expense claim${allRows.length === 1 ? '' : 's'}`,
-      );
+      const sheet = claimRows(rows);
+      const stem = exportFileStem('expense-claims', [
+        filters.status,
+        filters.from && `from_${filters.from}`,
+        filters.to && `to_${filters.to}`,
+        todayIST(),
+      ]);
+      if (format === 'xlsx') downloadXlsx([{ name: 'Expense claims', rows: sheet }], `${stem}.xlsx`);
+      else downloadCsv(sheet, `${stem}.csv`);
+      toast.success(`Exported ${rows.length} expense claim${rows.length === 1 ? '' : 's'}`);
+      if (truncated) toast.info('The export stopped at 10,000 claims — narrow the filters to export the rest.');
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message ?? 'Failed to export';
-      toast.error(msg);
+      toast.error(apiErrorMessage(err, 'Failed to export'));
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
 
@@ -208,7 +176,20 @@ export default function ExpenseListPage(): ReactElement {
       header: 'Employee',
       cell: (c) => {
         const e = typeof c.employeeId === 'object' ? c.employeeId : null;
-        return e ? `${e.firstName} ${e.lastName}` : '—';
+        if (!e) return '—';
+        const dept = departmentOf(c);
+        return (
+          <div className="text-sm leading-tight">
+            <p className="font-medium">{`${e.firstName} ${e.lastName}`}</p>
+            {(e.employeeId || dept) && (
+              <p className="text-xs text-muted-foreground">
+                {e.employeeId && <span className="font-mono">{e.employeeId}</span>}
+                {e.employeeId && dept ? ' · ' : ''}
+                {dept}
+              </p>
+            )}
+          </div>
+        );
       },
     },
     {
@@ -344,29 +325,40 @@ export default function ExpenseListPage(): ReactElement {
           { label: 'Claims' },
         ]}
         actions={
-          <Button variant="outline" size="sm" onClick={handleExport} loading={exporting}>
-            <Download className="mr-2 size-4" />
-            Export CSV
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleExport('xlsx')}
+              loading={exporting === 'xlsx'}
+              disabled={!!exporting}
+            >
+              <FileSpreadsheet className="mr-2 size-4" />
+              Export Excel
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleExport('csv')}
+              loading={exporting === 'csv'}
+              disabled={!!exporting}
+            >
+              <Download className="mr-2 size-4" />
+              CSV
+            </Button>
+          </div>
         }
       />
 
-      <div className="flex items-center gap-3">
-        <Select
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
-          }}
-          className="w-48"
-        >
-          <option value="">All statuses</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
-          <option value="reimbursed">Reimbursed</option>
-          <option value="draft">Draft</option>
-        </Select>
+      <ExpenseFilterBar value={filters} onChange={changeFilters} ranges={quickRanges(todayIST())} />
+
+      {/* Totals of everything the filters match — every page, not just this one. */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" data-testid="expense-summary">
+        <StatCard label="Claims" value={summary?.count ?? 0} icon={Receipt} />
+        <StatCard label="Total claimed" value={summary?.totalAmount ?? 0} format={fmtINR} icon={IndianRupee} />
+        <StatCard label="Approved" value={summary?.approvedAmount ?? 0} format={fmtINR} icon={CheckCircle2} />
+        <StatCard label="Reimbursed" value={summary?.reimbursedAmount ?? 0} format={fmtINR} icon={Banknote} />
+        <StatCard label="Pending" value={summary?.pendingAmount ?? 0} format={fmtINR} icon={Clock} />
       </div>
 
       <DataTable
@@ -377,7 +369,7 @@ export default function ExpenseListPage(): ReactElement {
         onRetry={() => void refetch()}
         rowKey={(c) => c._id}
         emptyTitle="No expense claims"
-        emptyDescription="Submitted claims will appear here"
+        emptyDescription="No claims match these filters"
       />
       <Pagination page={page} pages={data?.pagination?.pages ?? 1} onPageChange={setPage} />
 
@@ -512,6 +504,12 @@ function ClaimDetails({ claim }: { claim: ExpenseClaim }): ReactElement {
           {emp ? `${emp.firstName} ${emp.lastName}` : '—'}
           {emp?.employeeId ? <span className="ml-1 text-xs text-muted-foreground">({emp.employeeId})</span> : null}
         </dd>
+        {departmentOf(claim) ? (
+          <>
+            <dt className="text-muted-foreground">Department</dt>
+            <dd>{departmentOf(claim)}</dd>
+          </>
+        ) : null}
         <dt className="text-muted-foreground">Category</dt>
         <dd>{cat?.name ?? '—'}</dd>
         <dt className="text-muted-foreground">Date</dt>
