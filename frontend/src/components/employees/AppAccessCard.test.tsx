@@ -12,9 +12,11 @@ import { AppAccessCard } from './AppAccessCard';
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), warning: vi.fn() }) }));
 vi.mock('@/lib/roles.api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/roles.api')>();
-  return { ...actual, rolesApi: { ...actual.rolesApi, assignable: vi.fn() } };
+  return { ...actual, rolesApi: { ...actual.rolesApi, assignable: vi.fn(), permissions: vi.fn() } };
 });
-vi.mock('@/lib/users.api', () => ({ usersApi: { setRole: vi.fn(), setStatus: vi.fn() } }));
+vi.mock('@/lib/users.api', () => ({
+  usersApi: { setRole: vi.fn(), setStatus: vi.fn(), get: vi.fn(), setCustomPermissions: vi.fn() },
+}));
 vi.mock('@/lib/systemcore.api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/systemcore.api')>();
   return { ...actual, employeesApi: { ...actual.employeesApi, createLogin: vi.fn() } };
@@ -39,6 +41,23 @@ const ROLES: AssignableRole[] = [
   role('field_employee', 'Field Employee', { fieldAccess: true }),
   role('field_manager', 'Field Manager', { fieldAccess: true }),
 ];
+
+const CATALOGUE = {
+  leaves: ['leaves.view', 'leaves.create', 'leaves.approve'],
+  expenses: ['expenses.view', 'expenses.approve'],
+  roles: ['roles.update'],
+};
+
+/** Ravi's login as GET /users/:id returns it: the Employee role, plus expense approval given to him personally. */
+const RAVI_LOGIN = {
+  _id: 'u-ravi',
+  email: 'ravi@example.com',
+  firstName: 'Ravi',
+  lastName: 'Kumar',
+  status: 'active' as const,
+  role: { _id: 'r-employee', name: 'Employee', slug: 'employee', permissions: ['leaves.view', 'leaves.create', 'expenses.view'] },
+  customPermissions: ['expenses.approve'],
+};
 
 function employee(extra: Partial<Employee> = {}): Employee {
   return {
@@ -78,6 +97,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(rolesApi.assignable).mockResolvedValue(ROLES);
   vi.mocked(usersApi.setRole).mockResolvedValue({} as never);
+  vi.mocked(usersApi.setCustomPermissions).mockResolvedValue({} as never);
+  vi.mocked(rolesApi.permissions).mockResolvedValue(CATALOGUE);
+  vi.mocked(usersApi.get).mockResolvedValue(RAVI_LOGIN);
 });
 
 afterEach(() => {
@@ -206,6 +228,50 @@ describe('AppAccessCard', () => {
     signIn(['employees.update']);
     renderCard(employee({ userId: null }));
     expect(screen.queryByRole('button', { name: /create login/i })).not.toBeInTheDocument();
+  });
+
+  it('shows extra access and edits it: role permissions ticked and locked, ones you lack cannot be given', async () => {
+    signIn(['users.view', 'users.update', 'leaves.approve', 'expenses.approve', 'leaves.view']);
+    const user = userEvent.setup();
+    renderCard(employee({ isFieldStaff: false }));
+
+    expect((await screen.findByText(/extra access:/i)).closest('p')).toHaveTextContent('Extra access: Expenses (approve)');
+    await user.click(screen.getByRole('button', { name: /extra access/i }));
+    const dialog = await screen.findByRole('dialog', { name: /extra access — ravi kumar/i });
+
+    // From the role: ticked and cannot be unticked.
+    const applyLeave = await within(dialog).findByRole('checkbox', { name: 'Leaves: Create' });
+    expect(applyLeave).toBeChecked();
+    expect(applyLeave).toBeDisabled();
+    // Given to him personally: ticked and can be removed.
+    expect(within(dialog).getByRole('checkbox', { name: 'Expenses: Approve' })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'Expenses: Approve' })).toBeEnabled();
+    // Not held by the signed-in user: cannot be given.
+    expect(within(dialog).getByRole('checkbox', { name: 'Roles: Update' })).toBeDisabled();
+
+    expect(within(dialog).getByRole('button', { name: /save extra access/i })).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Leaves: Approve' }));
+    expect(dialog).toHaveTextContent('Adds: Leaves (Approve)');
+    await user.click(within(dialog).getByRole('button', { name: /save extra access/i }));
+    await waitFor(() =>
+      expect(usersApi.setCustomPermissions).toHaveBeenCalledWith('u-ravi', ['expenses.approve', 'leaves.approve']),
+    );
+  });
+
+  it('offers no extra access editor without users.view, nor for your own login', () => {
+    signIn(['users.update']);
+    const { unmount } = render(
+      <QueryClientProvider client={createAppQueryClient()}>
+        <AppAccessCard employee={employee()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole('button', { name: /extra access/i })).not.toBeInTheDocument();
+    expect(usersApi.get).not.toHaveBeenCalled();
+    unmount();
+
+    signIn(['*'], 'u-ravi');
+    renderCard(employee());
+    expect(screen.getByRole('button', { name: /extra access/i })).toBeDisabled();
   });
 
   it('is not shown to someone who cannot edit employees or logins', () => {

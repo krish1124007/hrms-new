@@ -158,6 +158,8 @@ export const listQuerySchema = z.object({
   sort: z.string().optional(),
   /** `1` / `true`: soft-deleted employees too — honoured for `employees.delete` holders only. */
   includeDeleted: z.string().optional(),
+  /** Their login's role: a role id or slug; `none` = no login. */
+  role: z.string().max(64).optional(),
 });
 
 /**
@@ -213,6 +215,7 @@ export async function listEmployees(req: Request, res: Response): Promise<void> 
     const rx = containsInsensitive(q.search);
     filter.$or = [{ firstName: rx }, { lastName: rx }, { email: rx }, { employeeId: rx }];
   }
+  if (q.role) filter.userId = await loginRoleFilter(String(q.role));
   // `Employee.paginate`, with the soft-delete option passed through.
   const page = q.page as number;
   const limit = q.limit as number;
@@ -231,11 +234,58 @@ export async function listEmployees(req: Request, res: Response): Promise<void> 
       .exec(),
     Employee.countDocuments(filter).setOptions({ withDeleted }).exec(),
   ]);
+  const logins = await loginSummaries(data.map((e) => e.userId));
   res.json({
     success: true,
-    data,
+    // `userId` stays the bare id other screens (and the mobile app) expect; `login` is added beside it.
+    data: data.map((e) => ({ ...e.toJSON(), login: (e.userId && logins.get(String(e.userId))) ?? null })),
     pagination: { page, limit, total, pages: Math.ceil(total / limit) || 1 },
   });
+}
+
+/**
+ * The `userId` condition for `?role=`: logins holding that role (by id or
+ * slug), or no login at all for `none`. An unknown role matches nobody.
+ */
+async function loginRoleFilter(role: string): Promise<unknown> {
+  if (role === 'none') return null;
+  const found = await Role.findOne(/^[0-9a-f]{24}$/i.test(role) ? { _id: role } : { slug: role })
+    .select('_id')
+    .lean()
+    .exec();
+  const userIds = found ? await User.find({ role: found._id }).distinct('_id').exec() : [];
+  return { $in: userIds };
+}
+
+/**
+ * A list row's login: sign-in status and role — its name and slug, never its
+ * permission list (the same rule as `GET /employees/:id`), so anyone who may
+ * list the employee may see it.
+ */
+async function loginSummaries(
+  userIds: Array<Types.ObjectId | undefined | null>,
+): Promise<Map<string, { status: string; role: { _id: string; name: string; slug: string; isSystem: boolean } | null }>> {
+  const ids = userIds.filter((id): id is Types.ObjectId => !!id);
+  if (ids.length === 0) return new Map();
+  const users = await User.find({ _id: { $in: ids } })
+    .select('status role')
+    .populate<{ role: { _id: Types.ObjectId; name: string; slug: string; isSystem?: boolean } | null }>(
+      'role',
+      'name slug isSystem',
+    )
+    .lean()
+    .exec();
+  return new Map(
+    users.map((u) => [
+      String(u._id),
+      {
+        status: u.status,
+        role: u.role
+          ? { _id: String(u.role._id), name: u.role.name, slug: u.role.slug, isSystem: !!u.role.isSystem }
+          : null,
+      },
+    ]),
+  );
 }
 
 export async function employeeStats(_req: Request, res: Response): Promise<void> {
@@ -613,7 +663,7 @@ export async function getEmployee(req: Request, res: Response): Promise<void> {
     .populate({
       path: 'userId',
       select: 'email status lastLogin role',
-      populate: { path: 'role', select: 'name slug description' },
+      populate: { path: 'role', select: 'name slug description isSystem' },
     })
     .exec();
   if (!employee) throw new NotFoundError('Employee not found');

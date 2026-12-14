@@ -6,6 +6,7 @@ import {
   FileClock,
   ChevronRight,
   ScrollText,
+  UserCog,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
@@ -30,6 +31,13 @@ const GROUPS: SettingGroup[] = [
     title: 'Security & Access',
     description: 'Control who can access what in your workspace',
     items: [
+      {
+        title: 'People & access',
+        description: "Everyone's role and extra access in one list — change one person or many at once",
+        href: '/settings/access',
+        icon: UserCog,
+        anyOf: NAV_ACCESS.access,
+      },
       {
         title: 'Roles & Permissions',
         description: 'Define custom roles and assign granular permissions',

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { rolesApi } from '@/lib/roles.api';
-import { usersApi } from '@/lib/users.api';
+import { usersApi, type BulkRoleOutcome } from '@/lib/users.api';
 import { employeesApi } from '@/lib/systemcore.api';
 
 /*
@@ -20,10 +20,68 @@ export function useAssignableRoles(enabled = true) {
   });
 }
 
-/** After a login changes, the profile, pickers and field-access flags re-read it. */
+/** After a login changes, the profile, pickers, People & access and field-access flags re-read it. */
 function invalidateAccess(qc: ReturnType<typeof useQueryClient>): void {
   void qc.invalidateQueries({ queryKey: ['employees'] });
+  void qc.invalidateQueries({ queryKey: ['users'] });
   void qc.invalidateQueries({ queryKey: ['field', 'team-access'] });
+}
+
+/** The permission catalogue, grouped by module (`GET /permissions`, any signed-in user). */
+export function usePermissionCatalogue(enabled = true) {
+  return useQuery({
+    queryKey: ['permissions'],
+    queryFn: rolesApi.permissions,
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Every login with its person, role and extra access — the People & access page (`users.view`). */
+export function usePeopleAccess(enabled = true) {
+  return useQuery({
+    queryKey: ['users', 'access'],
+    queryFn: () => usersApi.access(),
+    enabled,
+  });
+}
+
+/** One login with its role's permissions and its own extra ones (`users.view`). */
+export function useLoginDetails(userId: string | null | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['users', 'detail', userId],
+    queryFn: () => usersApi.get(userId as string),
+    enabled: enabled && !!userId,
+  });
+}
+
+/**
+ * One role for many logins. The answer lists each login's outcome: the ones
+ * the server refused (your own, someone with more access than you) did not
+ * change, the rest did — so it is shown, not toasted.
+ */
+export function useBulkSetRole() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { userIds: string[]; roleId: string }): Promise<BulkRoleOutcome> =>
+      usersApi.bulkSetRole(vars.userIds, vars.roleId),
+    onSuccess: () => invalidateAccess(qc),
+  });
+}
+
+/** Replace one login's extra (per-person) permissions. */
+export function useSetExtraAccess() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { userId: string; permissions: string[]; employeeName: string }) =>
+      usersApi.setCustomPermissions(vars.userId, vars.permissions),
+    onSuccess: (_user, vars) => {
+      invalidateAccess(qc);
+      toast.success(`${vars.employeeName}'s extra access is saved`, {
+        description: 'It applies straight away. If they have the app open, they should reload it to see the new menus.',
+      });
+    },
+  });
 }
 
 export function useSetLoginRole() {

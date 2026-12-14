@@ -28,6 +28,9 @@ import { DataTable, Pagination, type DataTableColumn } from '@/components/ui/dat
 import { DeleteEmployeeDialog } from '@/components/common/DeleteEmployeeDialog';
 import { RowActionsMenu, type RowAction } from '@/components/common/RowActionsMenu';
 import { EmployeeStatusDialog } from '@/components/employees/EmployeeStatusDialog';
+import { RoleBadge } from '@/components/access/RoleBadge';
+import { useAssignableRoles } from '@/hooks/use-access';
+import { roleDisplayName } from '@/lib/roles.api';
 import {
   useEmployees,
   useEmployeeStats,
@@ -62,6 +65,7 @@ export default function EmployeeListPage(): ReactElement {
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [designation, setDesignation] = useState('');
+  const [role, setRole] = useState('');
   const [statusTab, setStatusTab] = useState<'all' | Employee['status']>('all');
   const [showImportModal, setShowImportModal] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
@@ -71,11 +75,15 @@ export default function EmployeeListPage(): ReactElement {
   // Deleting an employee is irreversible from the UI, so it goes through a
   // dialog that names the person rather than a bare click. The other
   // management actions follow the API's permissions too.
-  const { has } = usePermissions();
+  const { has, hasAny } = usePermissions();
   const canDelete = has('employees.delete');
   const canCreate = has('employees.create');
   const canUpdate = has('employees.update');
   const canManageLogins = has('users.update');
+  // The role list behind the Role filter (and the "(custom)" label of a role
+  // sharing a system role's name) is for whoever may hand out roles.
+  const canListRoles = hasAny(['roles.view', 'users.create', 'users.update', 'employees.create']);
+  const { data: roleList } = useAssignableRoles(canListRoles);
   const [showCreateLogins, setShowCreateLogins] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Employee | null>(null);
 
@@ -83,6 +91,7 @@ export default function EmployeeListPage(): ReactElement {
   if (search) params.search = search;
   if (department) params.department = department;
   if (designation) params.designation = designation;
+  if (role) params.role = role;
   if (statusTab !== 'all') params.status = statusTab;
   // Soft-deleted employees are listed (and restorable) only for employees.delete.
   if (canDelete && showDeleted) params.includeDeleted = 1;
@@ -157,6 +166,16 @@ export default function EmployeeListPage(): ReactElement {
     },
     { key: 'department', header: 'Department', cell: (row) => row.department?.name ?? '—' },
     { key: 'designation', header: 'Designation', cell: (row) => row.designation?.name ?? '—' },
+    {
+      key: 'role',
+      header: 'Role',
+      cell: (row) =>
+        row.login ? (
+          <RoleBadge role={row.login.role} roles={roleList} />
+        ) : (
+          <span className="text-xs text-muted-foreground">No login</span>
+        ),
+    },
     {
       key: 'shift',
       header: 'Shift',
@@ -297,7 +316,7 @@ export default function EmployeeListPage(): ReactElement {
             </label>
           )}
         </div>
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-2 ${canListRoles ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -339,6 +358,24 @@ export default function EmployeeListPage(): ReactElement {
               </option>
             ))}
           </Select>
+          {canListRoles && (
+            <Select
+              aria-label="Filter by role"
+              value={role}
+              onChange={(e) => {
+                setRole(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All Roles</option>
+              {(roleList ?? []).map((r) => (
+                <option key={r._id} value={r._id}>
+                  {roleDisplayName(r, roleList)}
+                </option>
+              ))}
+              <option value="none">No login</option>
+            </Select>
+          )}
         </div>
       </div>
 

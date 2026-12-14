@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '@/lib/auth.api';
 import { departmentsApi, designationsApi, employeesApi, type Employee } from '@/lib/systemcore.api';
 import { useAuthStore } from '@/stores/auth.store';
+import { rolesApi, type AssignableRole } from '@/lib/roles.api';
 import EmployeeListPage from './EmployeeListPage';
 
 vi.mock('@/lib/systemcore.api', async (importOriginal) => ({
@@ -14,6 +15,11 @@ vi.mock('@/lib/systemcore.api', async (importOriginal) => ({
   departmentsApi: { list: vi.fn() },
   designationsApi: { list: vi.fn() },
 }));
+
+vi.mock('@/lib/roles.api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/roles.api')>();
+  return { ...actual, rolesApi: { ...actual.rolesApi, assignable: vi.fn() } };
+});
 
 const emp = vi.mocked(employeesApi);
 const empty = { success: true, data: [], pagination: { page: 1, limit: 100, total: 0, pages: 0 } };
@@ -78,6 +84,60 @@ beforeEach(() => {
   emp.exportCsv.mockResolvedValue(new Blob(['a,b'], { type: 'text/csv' }));
   vi.mocked(departmentsApi.list).mockResolvedValue(empty as never);
   vi.mocked(designationsApi.list).mockResolvedValue(empty as never);
+  vi.mocked(rolesApi.assignable).mockResolvedValue(ROLES);
+});
+
+const assignable = (_id: string, name: string, slug: string, isSystem = true): AssignableRole => ({
+  _id,
+  name,
+  slug,
+  isSystem,
+  description: '',
+  assignable: true,
+  fieldAccess: false,
+  fieldManage: false,
+  privileged: false,
+});
+const ROLES = [
+  assignable('r-hr', 'HR Manager', 'hr_manager'),
+  assignable('r-hr-old', 'HR Manager', 'hr-manager', false),
+  assignable('r-fe', 'Field Employee', 'field_employee'),
+];
+
+describe('EmployeeListPage — roles', () => {
+  it('shows each login role as a badge, tells the custom HR Manager apart, and filters by role', async () => {
+    emp.list.mockResolvedValue({
+      success: true,
+      data: [
+        { ...asha, login: { status: 'active', role: { _id: 'r-fe', name: 'Field Employee', slug: 'field_employee', isSystem: true } } },
+        { ...asha, _id: 'e2', firstName: 'Old', lastName: 'Hr', login: { status: 'active', role: { _id: 'r-hr-old', name: 'HR Manager', slug: 'hr-manager', isSystem: false } } },
+        { ...asha, _id: 'e3', firstName: 'No', lastName: 'Login', login: null },
+      ],
+      pagination: { page: 1, limit: 20, total: 3, pages: 1 },
+    });
+    renderPage(hr);
+
+    expect(await screen.findByText('Field Employee', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('HR Manager (custom)', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('No login', { selector: 'span' })).toBeInTheDocument();
+
+    const filter = await screen.findByRole('combobox', { name: /filter by role/i });
+    await waitFor(() => expect(within(filter).getAllByRole('option').map((o) => o.textContent)).toContain('HR Manager (custom)'));
+    await userEvent.selectOptions(filter, 'r-fe');
+    await waitFor(() => expect(emp.list).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'r-fe', page: 1 })));
+  });
+
+  it('a manager sees role badges but no role filter', async () => {
+    emp.list.mockResolvedValue({
+      success: true,
+      data: [{ ...asha, login: { status: 'active', role: { _id: 'r-x', name: 'Employee', slug: 'employee', isSystem: true } } }],
+      pagination: { page: 1, limit: 20, total: 1, pages: 1 },
+    });
+    renderPage(manager);
+    expect(await screen.findByText('Employee', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /filter by role/i })).toBeNull();
+    expect(rolesApi.assignable).not.toHaveBeenCalled();
+  });
 });
 
 describe('EmployeeListPage', () => {
