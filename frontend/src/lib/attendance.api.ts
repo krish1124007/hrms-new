@@ -230,6 +230,131 @@ export interface AttendanceDashboard {
   isNonWorkingDay?: boolean;
 }
 
+/* ── Reports ───────────────────────────────────────────────────────────────
+ * `GET /attendance/employee/:id/report` and `GET /attendance/summary`. Days
+ * are IST calendar days, `YYYY-MM-DD`.
+ */
+
+/**
+ * What a day of the period was. Unpaid leave is stamped `absent` on the row
+ * but reported as `unpaid_leave`; `no_record` is a past working day with no
+ * row at all (never assumed to be an absence); `upcoming` is today (not yet
+ * punched) or later.
+ */
+export type ReportDayStatus =
+  | 'present'
+  | 'late'
+  | 'half_day'
+  | 'absent'
+  | 'paid_leave'
+  | 'unpaid_leave'
+  | 'holiday'
+  | 'weekend'
+  | 'no_record'
+  | 'before_joining'
+  | 'after_exit'
+  | 'upcoming';
+
+export interface AttendanceSummaryTotals {
+  calendarDays: number;
+  /** Working days (not a week off / holiday for this employee) while employed. */
+  workingDays: number;
+  workingDaysToDate: number;
+  present: number;
+  late: number;
+  halfDay: number;
+  absent: number;
+  /** In days; a half-day leave counts 0.5. */
+  paidLeave: number;
+  unpaidLeave: number;
+  holidays: number;
+  weekOffs: number;
+  noRecord: number;
+  workedDays: number;
+  totalHours: number;
+  avgHoursPerWorkedDay: number;
+  lateCount: number;
+  lateMinutes: number;
+  earlyLeaveCount: number;
+  earlyLeaveMinutes: number;
+  overtimeHours: number;
+}
+
+export interface ReportDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  weekday: number;
+  /** The day classifier's verdict for this employee. */
+  kind: 'working' | 'weekend' | 'holiday';
+  holidayName?: string;
+  status: ReportDayStatus;
+  record: (Attendance & { leaveRequestId?: string; isPaidLeave?: boolean }) | null;
+}
+
+export interface ReportLeave {
+  _id: string;
+  leaveType: { _id: string; name: string; code?: string; color?: string } | null;
+  startDate: string;
+  endDate: string;
+  days: number;
+  isHalfDay?: boolean;
+  halfDayType?: 'first_half' | 'second_half';
+  paid: boolean;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  reason?: string;
+  appliedAt: string;
+}
+
+export interface ReportEmployee {
+  _id: string;
+  employeeId: string;
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  profileImage?: string;
+  department: { _id: string; name: string; code?: string } | null;
+  designation: { _id: string; name: string } | null;
+  shift: { _id: string; name: string; startTime: string; endTime: string; workDays?: number[] } | null;
+  reportingManager: { _id: string; firstName: string; lastName: string; employeeId?: string } | null;
+  joiningDate?: string;
+  exitDate?: string;
+  status?: string;
+  isFieldStaff: boolean;
+  employmentType?: string;
+  workLocation?: string;
+}
+
+export interface EmployeeAttendanceReport {
+  employee: ReportEmployee;
+  period: { from: string; to: string };
+  summary: AttendanceSummaryTotals;
+  days: ReportDay[];
+  leaves: ReportLeave[];
+}
+
+export interface AttendanceSummaryRow {
+  employee: {
+    _id: string;
+    employeeId: string;
+    firstName: string;
+    lastName: string;
+    profileImage?: string;
+    department: { _id: string; name: string } | null;
+    designation: { _id: string; name: string } | null;
+    status?: string;
+    isFieldStaff: boolean;
+  };
+  summary: AttendanceSummaryTotals;
+}
+
+export interface AttendanceSummaryReport {
+  period: { from: string; to: string };
+  rows: AttendanceSummaryRow[];
+  totals: AttendanceSummaryTotals;
+}
+
 export const attendanceApi = {
   // config
   getConfig: async (): Promise<ItemResponse<AttendanceConfig>> =>
@@ -295,6 +420,22 @@ export const attendanceApi = {
     departmentId?: string,
   ): Promise<{ success: boolean; data: Attendance[] }> =>
     (await api.get('/attendance/report', { params: { from, to, departmentId } })).data,
+
+  /** One employee's period, every day of it, with totals and leaves. */
+  employeeReport: async (
+    employeeId: string,
+    from: string,
+    to: string,
+  ): Promise<ItemResponse<EmployeeAttendanceReport>> =>
+    (await api.get(`/attendance/employee/${employeeId}/report`, { params: { from, to } })).data,
+  /** One row of totals per employee in scope for the period. */
+  summary: async (params: {
+    from: string;
+    to: string;
+    departmentId?: string;
+    search?: string;
+  }): Promise<ItemResponse<AttendanceSummaryReport>> =>
+    (await api.get('/attendance/summary', { params })).data,
 
   // sites
   listSites: async (params?: Record<string, unknown>): Promise<ListResponse<AttendanceSite>> =>

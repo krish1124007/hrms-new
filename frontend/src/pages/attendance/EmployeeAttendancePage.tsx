@@ -16,6 +16,7 @@ import { dayKeyOf, daysInMonth as monthLength, partsOfKey } from '@/lib/business
 import { apiErrorMessage, isNoEmployeeProfileError } from '@/lib/api-error';
 import { useMyEmployeeProfile } from '@/hooks/use-my-profile';
 import { NoEmployeeProfileNotice } from '@/components/common/NoEmployeeProfile';
+import EmployeeAttendanceReport from './EmployeeAttendanceReport';
 
 const STATUS_BG: Record<AttendanceStatus, string> = {
   present: 'bg-success/20 border-success/40 text-success font-semibold',
@@ -70,8 +71,21 @@ function describeDay(
   return { label: 'No record', className: NO_RECORD_BG };
 }
 
+/**
+ * `/attendance/my` — the signed-in employee's own month (check-in widget,
+ * regularization, calendar); `/attendance/employee/:id` — HR's detailed
+ * report on someone (`EmployeeAttendanceReport`).
+ */
 export default function EmployeeAttendancePage(): ReactElement {
   const { id } = useParams<{ id: string }>();
+  return id ? <EmployeeAttendanceReport id={id} /> : <OwnAttendanceCalendar />;
+}
+
+/**
+ * The month calendar. `id` support is kept (the monthly endpoint takes
+ * `employeeId`), though the employee route now renders the full report.
+ */
+function OwnAttendanceCalendar({ id }: { id?: string } = {}): ReactElement {
   // "Today" and the month shown are IST's, whatever the browser's timezone.
   const todayKey = todayIST();
   const [year, setYear] = useState(() => partsOfKey(todayKey).year);

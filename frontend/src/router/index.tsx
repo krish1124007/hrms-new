@@ -78,6 +78,7 @@ const ProfilePage = lazy(() => import('@/pages/profile/ProfilePage'));
 // Settings
 const SettingsHomePage = lazy(() => import('@/pages/settings/SettingsHomePage'));
 const RolesPage = lazy(() => import('@/pages/settings/RolesPage'));
+const AccessPage = lazy(() => import('@/pages/settings/AccessPage'));
 const AuditLogsPage = lazy(() => import('@/pages/settings/AuditLogsPage'));
 const PrivacyPage = lazy(() => import('@/pages/settings/PrivacyPage'));
 
@@ -107,6 +108,7 @@ const OvertimePage = lazy(() => import('@/pages/overtime/OvertimePage'));
 // Attendance
 const AttendanceDashboardPage = lazy(() => import('@/pages/attendance/AttendanceDashboardPage'));
 const AttendanceListPage = lazy(() => import('@/pages/attendance/AttendanceListPage'));
+const AttendanceSummaryPage = lazy(() => import('@/pages/attendance/AttendanceSummaryPage'));
 const RegularizationsPage = lazy(() => import('@/pages/attendance/RegularizationsPage'));
 const EmployeeAttendancePage = lazy(() => import('@/pages/attendance/EmployeeAttendancePage'));
 const AttendanceConfigPage = lazy(() => import('@/pages/attendance/AttendanceConfigPage'));
@@ -189,6 +191,7 @@ export function AppRouter(): ReactElement {
             {/* Attendance */}
             <Route path="/attendance" element={guard(NAV_ACCESS.attendanceView, <AttendanceDashboardPage />)} />
             <Route path="/attendance/records" element={guard(NAV_ACCESS.attendanceView, <AttendanceListPage />)} />
+            <Route path="/attendance/summary" element={guard(NAV_ACCESS.attendanceView, <AttendanceSummaryPage />)} />
             <Route path="/attendance/regularizations" element={guard(NAV_ACCESS.attendanceApprove, <RegularizationsPage />)} />
             <Route path="/attendance/my" element={<EmployeeAttendancePage />} />
             <Route path="/attendance/timesheet" element={<AttendanceTimesheetPage />} />
@@ -252,6 +255,7 @@ export function AppRouter(): ReactElement {
             {/* Settings */}
             <Route path="/settings" element={guard(NAV_ACCESS.settings, <SettingsHomePage />)} />
             <Route path="/settings/roles" element={guard(NAV_ACCESS.roles, <RolesPage />)} />
+            <Route path="/settings/access" element={guard(NAV_ACCESS.access, <AccessPage />)} />
             <Route path="/settings/audit" element={guard(NAV_ACCESS.audit, <AuditLogsPage />)} />
             {/* Self-service — the user's own cookie choices and privacy history. */}
             <Route path="/settings/privacy" element={<PrivacyPage />} />

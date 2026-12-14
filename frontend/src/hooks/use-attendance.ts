@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   attendanceApi,
@@ -111,6 +111,26 @@ export function useAttendanceList(params?: Record<string, unknown>) {
     refetchOnWindowFocus: true,
   });
 }
+/** `GET /attendance/employee/:id/report` — HR's per-employee report. */
+export function useEmployeeAttendanceReport(employeeId: string | undefined, from: string, to: string) {
+  return useQuery({
+    queryKey: ['attendance-report', employeeId, from, to],
+    queryFn: () => attendanceApi.employeeReport(employeeId as string, from, to),
+    enabled: !!employeeId && !!from && !!to && from <= to,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** `GET /attendance/summary` — employee-wise totals for a period. */
+export function useAttendanceSummary(params: { from: string; to: string; departmentId?: string; search?: string }) {
+  return useQuery({
+    queryKey: ['attendance-summary', params],
+    queryFn: () => attendanceApi.summary(params),
+    enabled: !!params.from && !!params.to && params.from <= params.to,
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useMyAttendance(params?: Record<string, unknown>) {
   return useQuery({
     queryKey: ['attendance-my', params],
